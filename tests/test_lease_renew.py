@@ -144,9 +144,16 @@ def test_service_renew_adds_to_the_old_deadline():
         (EXPIRES_AT, 3, EXPIRES_AT + timedelta(seconds=3)),
         (EXPIRES_AT, 53, LIMIT),
         (EXPIRES_AT, 365 * 24 * 3600, LIMIT),
+        (EXPIRES_AT, 10**20, LIMIT),
         (LIMIT - timedelta(seconds=1), 3, LIMIT),
     ],
-    ids=["under-the-limit", "exactly-the-limit", "a-whole-year", "time-already-piled-up"],
+    ids=[
+        "under-the-limit",
+        "exactly-the-limit",
+        "a-whole-year",
+        "oversized",
+        "time-already-piled-up",
+    ],
 )
 def test_service_renew_never_goes_past_the_limit(
     stored_expires_at, extend_seconds, expected_expires_at

@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ProviderStatus(str, Enum):
@@ -48,6 +48,13 @@ class ProviderRegisterRequest(BaseModel):
     capabilities: Capabilities
     # Contract: matching requires the Job's tier to be in this list.
     accepted_tiers: list[str]
+
+    @field_validator("provider_id")
+    @classmethod
+    def validate_provider_id(cls, provider_id: str) -> str:
+        if "/" in provider_id or "\\" in provider_id or provider_id in (".", ".."):
+            raise ValueError("provider_id must be a single URL path segment")
+        return provider_id
 
 
 class HeartbeatRequest(BaseModel):
