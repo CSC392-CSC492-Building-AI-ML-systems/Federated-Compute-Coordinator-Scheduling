@@ -74,7 +74,7 @@ async def drain(
 ):
     """Stop assigning new work and let active leases finish within the grace period.
 
-    On heartbeat timeout, the Coordinator revokes its leases and marks it drained.
+    Active leases keep their execution and drain deadlines even if heartbeats stop.
     """
     try:
         provider = await provider_service.drain(store, provider_id, body, received_at)

@@ -48,11 +48,9 @@ def store():
     return state
 
 
-@pytest.mark.parametrize("provider_status", [ProviderStatus.ACTIVE, ProviderStatus.DRAINING])
 @pytest.mark.parametrize("job_status", [JobStatus.QUEUED, JobStatus.STARTING, JobStatus.RUNNING])
-def test_timeout_revokes_and_requeues_without_changing_attempts(store, provider_status, job_status):
+def test_timeout_revokes_and_requeues_without_changing_attempts(store, job_status):
     provider, job, lease = store.providers["p"], store.jobs["j"], store.leases["l"]
-    provider.status = provider_status
     job.status = job_status
     job.attempt_count = 0 if job_status == JobStatus.QUEUED else 2
     lease.status = LeaseStatus.OFFERED if job_status == JobStatus.QUEUED else LeaseStatus.ACTIVE
@@ -60,10 +58,7 @@ def test_timeout_revokes_and_requeues_without_changing_attempts(store, provider_
 
     asyncio.run(expire_heartbeats(store, NOW, 15, max_attempts=3))
 
-    expected = (
-        ProviderStatus.STALE if provider_status == ProviderStatus.ACTIVE else ProviderStatus.DRAINED
-    )
-    assert provider.status == expected
+    assert provider.status == ProviderStatus.STALE
     assert lease.status == LeaseStatus.REVOKED
     assert lease.reason == "PROVIDER_STALE"
     assert lease.outcome is None
@@ -148,10 +143,11 @@ def test_other_provider_lease_is_preserved(store):
     assert (store.leases["l"].model_dump(), store.jobs["j"].model_dump()) == before
 
 
-def test_multiple_expired_providers_leave_fresh_provider_work_untouched(store):
+def test_only_expired_active_providers_lose_work(store):
     for suffix, status, age in [
         ("2", ProviderStatus.DRAINING, 20),
         ("3", ProviderStatus.ACTIVE, 5),
+        ("4", ProviderStatus.ACTIVE, 20),
     ]:
         store.providers[f"p{suffix}"] = store.providers["p"].model_copy(
             deep=True,
@@ -184,11 +180,13 @@ def test_multiple_expired_providers_leave_fresh_provider_work_untouched(store):
     asyncio.run(expire_heartbeats(store, NOW, 15, max_attempts=3))
 
     assert store.providers["p"].status == ProviderStatus.STALE
-    assert store.providers["p2"].status == ProviderStatus.DRAINED
-    assert store.leases["l"].status == store.leases["l2"].status == LeaseStatus.REVOKED
-    assert store.jobs["j2"].status == JobStatus.QUEUED
+    assert store.providers["p4"].status == ProviderStatus.STALE
+    assert store.leases["l"].status == store.leases["l4"].status == LeaseStatus.REVOKED
+    assert store.providers["p2"].status == ProviderStatus.DRAINING
+    assert store.leases["l2"].status == LeaseStatus.ACTIVE
+    assert store.jobs["j2"].status == JobStatus.RUNNING
     assert store.jobs["j2"].attempt_count == 1
-    assert store.jobs["j2"].current_lease_id is None
+    assert store.jobs["j2"].current_lease_id == "l2"
     assert store.providers["p3"].status == ProviderStatus.ACTIVE
     assert (store.jobs["j3"].model_dump(), store.leases["l3"].model_dump()) == before
 
@@ -211,24 +209,24 @@ def test_inactive_provider_is_unchanged(store, provider_status):
     )
 
 
-@pytest.mark.parametrize("provider_status", [ProviderStatus.ACTIVE, ProviderStatus.DRAINING])
-def test_timeout_without_leases_still_updates_provider(store, provider_status):
+@pytest.mark.parametrize(
+    "provider_status, expected",
+    [
+        (ProviderStatus.ACTIVE, ProviderStatus.STALE),
+        (ProviderStatus.DRAINING, ProviderStatus.DRAINING),
+    ],
+)
+def test_heartbeat_timeout_without_leases(store, provider_status, expected):
     store.providers["p"].status = provider_status
     store.jobs.clear()
     store.leases.clear()
 
     asyncio.run(expire_heartbeats(store, NOW, 15, max_attempts=3))
 
-    expected = (
-        ProviderStatus.STALE if provider_status == ProviderStatus.ACTIVE else ProviderStatus.DRAINED
-    )
     assert store.providers["p"].status == expected
 
 
-@pytest.mark.parametrize("provider_status", [ProviderStatus.ACTIVE, ProviderStatus.DRAINING])
-def test_monitor_tick_reclaims_stale_work_before_drain_check(store, provider_status):
-    store.providers["p"].status = provider_status
-    store.providers["p"].drain_deadline = NOW - timedelta(seconds=1)
+def test_monitor_gives_heartbeat_loss_precedence_over_execution_timeout(store):
     store.jobs["j"].status = JobStatus.RUNNING
     store.jobs["j"].attempt_count = 1
     store.leases["l"].status = LeaseStatus.ACTIVE
@@ -245,6 +243,47 @@ def test_monitor_tick_reclaims_stale_work_before_drain_check(store, provider_sta
     assert store.jobs["j"].status == JobStatus.QUEUED
     assert store.jobs["j"].current_lease_id is None
     assert store.jobs["j"].attempt_count == 1
+
+
+@pytest.mark.parametrize(
+    "drain_seconds, lease_seconds, lease_status, reason",
+    [
+        (0, 1, LeaseStatus.REVOKED, "DRAIN_RECLAIM"),
+        (1, 0, LeaseStatus.EXPIRED, "EXECUTION_TIMEOUT"),
+    ],
+)
+def test_monitor_reclaims_draining_work_at_its_deadline(
+    store, drain_seconds, lease_seconds, lease_status, reason
+):
+    provider, job, lease = store.providers["p"], store.jobs["j"], store.leases["l"]
+    provider.status = ProviderStatus.DRAINING
+    provider.drain_deadline = NOW + timedelta(seconds=drain_seconds)
+    job.status = JobStatus.RUNNING
+    job.attempt_count = 1
+    lease.status = LeaseStatus.ACTIVE
+    lease.expires_at = NOW + timedelta(seconds=lease_seconds)
+    settings = load_settings().model_copy(update={"heartbeat_timeout_seconds": 15})
+
+    async def scenario():
+        await run_monitor_tick(store, NOW - timedelta(microseconds=1), settings)
+        assert provider.status is ProviderStatus.DRAINING
+        assert lease.status is LeaseStatus.ACTIVE
+        assert job.status is JobStatus.RUNNING
+
+        await run_monitor_tick(store, NOW, settings)
+        assert lease.status is lease_status
+        assert lease.reason == reason
+        assert job.status is JobStatus.QUEUED
+        assert job.current_lease_id is None
+        assert job.queued_since == NOW
+
+        await run_monitor_tick(store, NOW + timedelta(seconds=1), settings)
+        assert provider.status is ProviderStatus.DRAINED
+        assert job.queued_since == NOW
+        assert job.attempt_count == 1
+        assert lease.reason == reason
+
+    asyncio.run(scenario())
 
 
 def test_expiration_waits_for_store_lock(store):
@@ -265,10 +304,8 @@ def test_expiration_waits_for_store_lock(store):
 
 
 @pytest.mark.parametrize("job_status", [JobStatus.STARTING, JobStatus.RUNNING])
-@pytest.mark.parametrize("provider_status", [ProviderStatus.ACTIVE, ProviderStatus.DRAINING])
-def test_monitor_fails_exhausted_attempts(store, job_status, provider_status):
+def test_monitor_fails_exhausted_attempts(store, job_status):
     settings = load_settings().model_copy(update={"max_attempts": 2})
-    store.providers["p"].status = provider_status
     store.jobs["j"].status = job_status
     store.jobs["j"].attempt_count = settings.max_attempts
     store.leases["l"].status = LeaseStatus.ACTIVE

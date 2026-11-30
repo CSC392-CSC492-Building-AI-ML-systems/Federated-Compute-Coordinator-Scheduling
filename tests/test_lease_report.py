@@ -18,6 +18,7 @@ from coordinator.models.lease import (
     ReportResponse,
 )
 from coordinator.models.provider import Capabilities, Provider, ProviderStatus
+from coordinator.monitor import run_monitor_tick
 from coordinator.services import lease_service, provider_service
 from coordinator.settings import load_settings
 from coordinator.store import Store
@@ -396,6 +397,30 @@ def seed_open_offer(client):
     store.providers["p1"] = provider()
     store.jobs["j1"] = job(JobStatus.QUEUED, attempt_count=0)
     store.leases["l1"] = lease(LeaseStatus.OFFERED, expires_at=None)
+
+
+def test_e2e_draining_provider_can_report_after_heartbeat_timeout(client):
+    store = client.app.state.store
+    settings = client.app.state.settings
+    draining = provider(ProviderStatus.DRAINING)
+    draining.registered_at = NOW - timedelta(seconds=settings.heartbeat_timeout_seconds + 1)
+    draining.last_heartbeat_at = draining.registered_at
+    draining.drain_deadline = NOW + timedelta(seconds=20)
+    store.providers["p1"] = draining
+    store.jobs["j1"] = job()
+    store.leases["l1"] = lease()
+
+    client.portal.call(run_monitor_tick, store, NOW, settings)
+    reported = client.post("/leases/l1/report", json={"provider_id": "p1", "outcome": "SUCCESS"})
+
+    assert reported.status_code == 200
+    assert reported.json()["job_status"] == "COMPLETED"
+    assert store.leases["l1"].status is LeaseStatus.RELEASED
+    assert draining.status is ProviderStatus.DRAINING
+
+    client.portal.call(run_monitor_tick, store, NOW, settings)
+    assert draining.status is ProviderStatus.DRAINED
+    assert store.jobs["j1"].attempt_count == 1
 
 
 @pytest.mark.parametrize(
