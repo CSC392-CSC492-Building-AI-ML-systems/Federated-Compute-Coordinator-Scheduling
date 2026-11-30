@@ -1,55 +1,99 @@
-# Coordinator architecture skeleton
+# Federated Compute Coordinator Scheduling
 
-**This is a team design scaffold, not a working backend.** Business operations
-raise `NotImplementedError`; model classes are placeholders. Function names
-and signatures are examples to discuss, not a finalized API contract.
+The Coordinator schedules jobs on providers that match their GPU model, VRAM,
+runtime, and service tier. Providers register, send heartbeats, and use leases
+to accept and report work. When a provider drops out, the Coordinator can
+revoke its lease and retry the job on another eligible provider.
 
-| Location | Responsibility |
+The local demo uses simulated providers and runs on a CPU. The Coordinator
+keeps state in memory. Run one server process and restart it between scenarios
+to clear jobs, leases, and providers from the previous run.
+
+## Start the Coordinator
+
+From the root of a fresh checkout, open a terminal. Use Python 3.11, the version
+CI uses. The Windows demo also works with Python 3.14.
+
+The built-in scenarios need port `8000` and the default API key `test-key`.
+Leave `COORDINATOR_API_KEY` unset for the demo.
+
+**Windows PowerShell**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn coordinator.app:app --host 127.0.0.1 --port 8000
+```
+
+**macOS or Linux**
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m uvicorn coordinator.app:app --host 127.0.0.1 --port 8000
+```
+
+Wait for Uvicorn to print `Application startup complete`. Optionally, open
+[Swagger UI](http://127.0.0.1:8000/docs), select **Authorize**, and enter
+`test-key`. Run `GET /status` to see that the fresh Coordinator has no records.
+
+## Run the Normal scenario
+
+Keep the server running. From the repository root in a second terminal, run
+the normal scenario.
+
+**Windows PowerShell**
+
+```powershell
+.\.venv\Scripts\python.exe -m harness.runner harness/scenarios/normal.yaml
+```
+
+**macOS or Linux**
+
+```bash
+.venv/bin/python -m harness.runner harness/scenarios/normal.yaml
+```
+
+The run takes about 45 seconds and writes `harness/scenarios/normal_report.json`.
+Open the report and verify the recorded final state.
+
+| Report field | Expected result |
 | --- | --- |
-| `app.py` | Assemble FastAPI and routers |
-| `api/` | Handle HTTP input/output and call services |
-| `services/` | Implement complete business operations |
-| `policies/` | Decide matching, retry, and health rules |
-| `models/` | Define data fields and states |
-| `store.py` | Own shared data and locking |
-| `scheduler.py` | Match waiting jobs to providers |
-| `monitor.py` | Handle timeouts and background checks |
+| `final_state.jobs` | Four jobs, each with `status` set to `COMPLETED` and `attempt_count` equal to `1`. |
+| `final_state.leases` | Four leases, each with `status` set to `RELEASED` and `outcome` set to `SUCCESS`. |
+| `final_state.providers` | Two providers with `status` set to `ACTIVE` in the report snapshot. |
 
-Normal flow: **API → Service → Store**. Services and background workers use
-policies to make decisions. An update involving a Job, Lease, and Provider
-should share one atomic boundary; the team will implement that boundary.
+The Normal scenario has no dedicated Harness checks, so the printed summary
+shows `0 PASS, 0 FAIL, 0 NOT_IMPLEMENTED`. Use the report fields above to verify
+the run. You can look up the reported job IDs with `GET /jobs/{job_id}` in
+Swagger UI. When done, press **Ctrl+C** in the server terminal.
 
-Start reading with `api/providers.py` and `services/provider_service.py`.
-Leave business rules, data fields, authentication, and lifecycle details for
-team implementation. No business endpoints or background loops are wired yet.
+## Try recovery
 
-```powershell
-python -m pip install -r requirements.txt
-python -m pytest tests/ -v
-uvicorn coordinator.app:app --reload
-```
+To see recovery, restart the Coordinator and replace `normal.yaml` in the
+same command with `disappear.yaml`. In the new report, `node-vanishes` is
+`STALE`, its lease is `REVOKED` with reason `PROVIDER_STALE`, and both
+jobs finish. The retried job has `attempt_count: 2`.
 
-Open [Swagger UI](http://127.0.0.1:8000/docs), select **Authorize**, and enter
-`test-key` for the local demo. Try `GET /status` to see counts by state.
-On a fresh start, all counts are zero.
+See the [scenario files](harness/scenarios/) for other inputs.
 
-For a standalone deployment, set `COORDINATOR_API_KEY` before startup.
-Clients send the configured key in the `X-API-Key` header.
+## Configuration and tests
 
-CI runs skeleton import/layout checks and pre-commit style checks when a PR opens, reopens, or receives commits.
-A green check means the scaffold is intact, **not that backend features work**.
-Add behavior tests as the team implements each feature.
+- The server reads its scheduling interval, timeouts, and retry limits at
+  startup. [Coordinator configuration](config/coordinator.yaml).
+- Each scenario configures providers and job requirements. The shared
+  settings supply the default provider timing.
+  [Harness defaults](harness/scenarios/shared.yaml).
+- For a standalone Coordinator, set `COORDINATOR_API_KEY` before startup.
+  API clients send the configured key in the `X-API-Key` header. The built-in
+  Harness uses `test-key` for local scenarios.
+- Run `python -m pytest tests/ -q` with the project's virtual environment
+  interpreter. The test suite starts its own application instances.
 
-Before committing, install the local Git hook once:
+The scheduler assigns work, and the monitor handles provider and lease
+deadlines. [API routes](coordinator/api/), [scheduler](coordinator/scheduler.py),
+and [monitor](coordinator/monitor.py).
 
-```powershell
-python -m pre_commit install
-```
-
-After that, `git commit` automatically runs basic file checks plus Ruff's
-style, import-order, and formatting checks. Use `python -m pre_commit run
---all-files` to run the same checks manually.
-
-`docs/`, `ANALYSIS.md`, and `harness/` are earlier design/reference material;
-they do not describe implemented functionality in this scaffold. The old
-implementation and its tests were archived outside the project before removal.
+For local Git checks, run `python -m pre_commit install` once with the virtual
+environment interpreter. Run `python -m pre_commit run --all-files` to run
+the configured hooks manually.
