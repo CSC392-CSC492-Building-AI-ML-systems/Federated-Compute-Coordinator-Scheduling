@@ -74,9 +74,9 @@ def _seed_offered_lease(
 
 
 @pytest.fixture
-def client(api_headers):
+def client():
     app = create_app(clock=lambda: FIXED_NOW)
-    with TestClient(app, headers=api_headers) as c:
+    with TestClient(app) as c:
         yield c
 
 

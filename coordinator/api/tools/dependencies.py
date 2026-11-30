@@ -11,22 +11,15 @@ Why this file exists (it is not in the original scaffold layout):
 """
 
 from datetime import datetime
-from secrets import compare_digest
-from typing import Optional
 
-from fastapi import Depends, Request, Security
-from fastapi.security import APIKeyHeader
+from fastapi import Request
 
-from coordinator.api.tools.errors import ApiError
 from coordinator.settings import Settings
 from coordinator.store import Store
 
-api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
-
-
 # These are async on purpose.
 # FastAPI sends a plain def dependency to a worker thread and back on every request.
-# These only read app.state, read the clock, or compare the key.
+# These only read app.state or the clock, so they can run right on the event loop.
 
 
 async def get_store(request: Request) -> Store:
@@ -39,16 +32,6 @@ async def get_settings(request: Request) -> Settings:
     # create_app loads the settings once. A test app can pass its own.
     # Routes hand services only the numbers they need, not the whole Settings.
     return request.app.state.settings
-
-
-async def require_api_key(
-    api_key: Optional[str] = Security(api_key_header),
-    settings: Settings = Depends(get_settings),
-) -> None:
-    if api_key is None or not compare_digest(
-        api_key.encode(), settings.api_key.get_secret_value().encode()
-    ):
-        raise ApiError(401, "INVALID_API_KEY", "Missing or invalid X-API-Key")
 
 
 async def get_received_at(request: Request) -> datetime:

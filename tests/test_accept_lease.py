@@ -102,7 +102,7 @@ def run_accept(
 
 
 @pytest.fixture
-def client(api_headers):
+def client():
     # Long loop intervals: the scheduler and monitor tick once at startup and then
     # stay out of the way. A lease duration unlike the YAML value shows the route
     # really passes the configured number.
@@ -113,9 +113,7 @@ def client(api_headers):
             "lease_duration_seconds": 42,
         }
     )
-    with TestClient(
-        create_app(clock=lambda: NOW, settings=settings), headers=api_headers
-    ) as test_client:
+    with TestClient(create_app(clock=lambda: NOW, settings=settings)) as test_client:
         yield test_client
 
 
@@ -288,8 +286,8 @@ def test_route_rejects_bad_body_before_the_service(client, monkeypatch, body):
 # --- End to end --------------------------------------------------------------
 
 
-def test_e2e_accept_with_default_settings(api_headers):
-    with TestClient(create_app(clock=lambda: NOW), headers=api_headers) as client:
+def test_e2e_accept_with_default_settings():
+    with TestClient(create_app(clock=lambda: NOW)) as client:
         store = client.app.state.store
         store.providers["p1"] = provider()
         store.jobs["j1"] = job()

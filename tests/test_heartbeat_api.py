@@ -15,8 +15,8 @@ URL = "/providers/provider-a/heartbeat"
 
 
 @pytest.fixture
-def client(api_headers):
-    with TestClient(create_app(clock=lambda: NOW), headers=api_headers) as test_client:
+def client():
+    with TestClient(create_app(clock=lambda: NOW)) as test_client:
         yield test_client
 
 

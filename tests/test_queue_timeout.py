@@ -268,12 +268,10 @@ def test_monitor_offer_that_runs_out_lets_the_queue_timeout_fail_the_job():
 # --- End to end --------------------------------------------------------------
 
 
-def test_e2e_job_no_provider_can_run_fails_after_the_limit(api_headers):
+def test_e2e_job_no_provider_can_run_fails_after_the_limit():
     # No Provider is registered, so nobody can ever take this Job.
     body = {"required_vram_mb": 81920, "required_runtime": "cuda12", "tier": "standard"}
-    with TestClient(
-        create_app(clock=lambda: NOW, settings=SETTINGS), headers=api_headers
-    ) as client:
+    with TestClient(create_app(clock=lambda: NOW, settings=SETTINGS)) as client:
         job_id = client.post("/jobs", json=body).json()["job_id"]
         store = client.app.state.store
 

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from coordinator.api.tools.dependencies import get_received_at, get_settings, get_store
+from coordinator.api.tools.dependencies import get_received_at, get_store
 from coordinator.app import app
 from coordinator.models.job import Job, JobStatus
 from coordinator.models.lease import (
@@ -25,7 +25,6 @@ from coordinator.services.lease_service import (
     ProviderNotFound,
     get_provider_lease_offers,
 )
-from coordinator.settings import load_settings
 from coordinator.store import Store
 
 NOW = datetime(2026, 9, 28, 12, 0, tzinfo=timezone.utc)
@@ -187,14 +186,13 @@ def test_get_provider_lease_offers_returns_isolated_deep_copies():
 # --- API Endpoint Tests -----------------------------------------------------
 
 
-def make_test_client(store: Store, api_headers: dict) -> TestClient:
+def make_test_client(store: Store) -> TestClient:
     app.dependency_overrides[get_store] = lambda: store
     app.dependency_overrides[get_received_at] = lambda: NOW
-    app.dependency_overrides[get_settings] = load_settings
-    return TestClient(app, headers=api_headers)
+    return TestClient(app)
 
 
-def test_get_lease_offers_endpoint_returns_200_and_payload(api_headers):
+def test_get_lease_offers_endpoint_returns_200_and_payload():
     store = Store()
     store.providers["provider-a"] = make_provider(
         capabilities=capabilities_body(gpu_model="RTX4090", vram_mb=24576)
@@ -212,7 +210,7 @@ def test_get_lease_offers_endpoint_returns_200_and_payload(api_headers):
         lease_id="lease-1", job_id="job-1", provider_id="provider-a", status=LeaseStatus.OFFERED
     )
 
-    client = make_test_client(store, api_headers)
+    client = make_test_client(store)
     try:
         response = client.get("/providers/provider-a/lease-offers")
         assert response.status_code == 200
@@ -237,9 +235,9 @@ def test_get_lease_offers_endpoint_returns_200_and_payload(api_headers):
         app.dependency_overrides.clear()
 
 
-def test_get_lease_offers_endpoint_returns_404_for_missing_provider(api_headers):
+def test_get_lease_offers_endpoint_returns_404_for_missing_provider():
     store = Store()
-    client = make_test_client(store, api_headers)
+    client = make_test_client(store)
     try:
         response = client.get("/providers/missing-provider/lease-offers")
         assert response.status_code == 404

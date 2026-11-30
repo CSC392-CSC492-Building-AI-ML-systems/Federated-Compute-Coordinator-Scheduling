@@ -9,12 +9,7 @@ from coordinator.api.tools import dependencies
 
 @pytest.mark.parametrize(
     "dependency",
-    [
-        dependencies.get_store,
-        dependencies.get_settings,
-        dependencies.get_received_at,
-        dependencies.require_api_key,
-    ],
+    [dependencies.get_store, dependencies.get_settings, dependencies.get_received_at],
 )
 def test_dependencies_run_on_the_event_loop(dependency):
     # A plain def would be sent to a worker thread and back on every request.

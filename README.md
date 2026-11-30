@@ -14,8 +14,7 @@ to clear jobs, leases, and providers from the previous run.
 From the root of a fresh checkout, open a terminal. Use Python 3.11, the version
 CI uses. The Windows demo also works with Python 3.14.
 
-The built-in scenarios need port `8000` and the default API key `test-key`.
-Leave `COORDINATOR_API_KEY` unset for the demo.
+The built-in scenarios connect to the Coordinator on port `8000`.
 
 **Windows PowerShell**
 
@@ -34,8 +33,8 @@ python3 -m venv .venv
 ```
 
 Wait for Uvicorn to print `Application startup complete`. Optionally, open
-[Swagger UI](http://127.0.0.1:8000/docs), select **Authorize**, and enter
-`test-key`. Run `GET /status` to see that the fresh Coordinator has no records.
+[Swagger UI](http://127.0.0.1:8000/docs) and run `GET /status` to see that the
+fresh Coordinator has no records.
 
 ## Run the Normal scenario
 
@@ -84,9 +83,6 @@ See the [scenario files](harness/scenarios/) for other inputs.
 - Each scenario configures providers and job requirements. The shared
   settings supply the default provider timing.
   [Harness defaults](harness/scenarios/shared.yaml).
-- For a standalone Coordinator, set `COORDINATOR_API_KEY` before startup.
-  API clients send the configured key in the `X-API-Key` header. The built-in
-  Harness uses `test-key` for local scenarios.
 - Run `python -m pytest tests/ -q` with the project's virtual environment
   interpreter. The test suite starts its own application instances.
 

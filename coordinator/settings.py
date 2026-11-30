@@ -1,23 +1,20 @@
-"""Coordinator settings from config/coordinator.yaml and the API key override."""
+"""Coordinator settings: the fields live here, the values live in config/coordinator.yaml."""
 
-import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Union
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "coordinator.yaml"
 
 
 class Settings(BaseModel):
-    # Timing settings come from the YAML file (or a test).
-    # Typos and unknown keys fail at startup.
+    # No defaults on purpose: every value must come from the YAML file (or a test),
+    # so there is one place to look. Typos and unknown keys fail at startup.
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    # Local demo key matches the Harness. Set COORDINATOR_API_KEY for other deployments.
-    api_key: SecretStr = Field(default=SecretStr("test-key"), min_length=1)
     heartbeat_timeout_seconds: float = Field(gt=0)
     monitor_interval_seconds: float = Field(gt=0)
     # Add this line so the scheduler knows how long to sleep
@@ -42,9 +39,7 @@ class Settings(BaseModel):
 
 
 def load_settings(path: Union[str, Path] = DEFAULT_CONFIG_PATH) -> Settings:
-    """Read the settings YAML file and apply the API key environment override."""
+    """Read and validate a settings YAML file."""
     with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
-    if "COORDINATOR_API_KEY" in os.environ:
-        data["api_key"] = os.environ["COORDINATOR_API_KEY"]
     return Settings(**data)

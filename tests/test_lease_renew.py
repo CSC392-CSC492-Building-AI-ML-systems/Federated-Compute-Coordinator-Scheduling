@@ -105,7 +105,7 @@ def run_renew(
 
 
 @pytest.fixture
-def client(api_headers):
+def client():
     # Long loop intervals: the scheduler and monitor tick once at startup and then
     # stay out of the way. A limit unlike the YAML value shows the route really
     # passes the configured number.
@@ -117,9 +117,7 @@ def client(api_headers):
             "max_lease_remaining_seconds": 15,
         }
     )
-    with TestClient(
-        create_app(clock=lambda: NOW, settings=settings), headers=api_headers
-    ) as test_client:
+    with TestClient(create_app(clock=lambda: NOW, settings=settings)) as test_client:
         yield test_client
 
 

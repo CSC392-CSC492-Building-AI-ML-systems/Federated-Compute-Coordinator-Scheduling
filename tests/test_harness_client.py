@@ -39,8 +39,7 @@ def run_with_coordinator(test):
         app = create_app()
         async with app.router.lifespan_context(app):
             transport = httpx.ASGITransport(app=app)
-            api_key = app.state.settings.api_key.get_secret_value()
-            async with CoordinatorClient("http://test", api_key, transport) as client:
+            async with CoordinatorClient("http://test", "key", transport) as client:
                 return await test(client)
 
     return asyncio.run(main())
