@@ -388,16 +388,23 @@ def test_e2e_renew_needs_started_and_stays_within_the_limit(client):
     renew_3_seconds = {"provider_id": "p1", "extend_seconds": 3}
     too_early = client.post("/leases/l1/renew", json=renew_3_seconds)
     started = client.post("/leases/l1/started", json={"provider_id": "p1"})
-    renewed = client.post("/leases/l1/renew", json=renew_3_seconds)
-    renewed_a_lot = client.post(
-        "/leases/l1/renew", json={"provider_id": "p1", "extend_seconds": 100}
-    )
 
     assert accepted.status_code == 200
     # No started yet, so no extra time.
     assert too_early.status_code == 409
     assert too_early.json()["error"]["code"] == "INVALID_JOB_STATE"
     assert started.status_code == 200
+
+    before = store.leases["l1"].model_copy(deep=True)
+    invalid = client.post("/leases/l1/renew", json={"provider_id": "p1", "extend_seconds": True})
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert store.leases["l1"] == before
+
+    renewed = client.post("/leases/l1/renew", json=renew_3_seconds)
+    renewed_a_lot = client.post(
+        "/leases/l1/renew", json={"provider_id": "p1", "extend_seconds": 100}
+    )
     # The contract's response shape. 3 s are added to the old end at 12:00:10.
     assert renewed.status_code == 200
     assert renewed.json() == {

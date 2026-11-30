@@ -23,7 +23,7 @@ class Capabilities(BaseModel):
     """
 
     gpu_model: str = Field(min_length=1)
-    vram_mb: int = Field(gt=0)
+    vram_mb: int = Field(gt=0, strict=True)
     driver_version: str
     runtimes: list[str]
 
@@ -68,7 +68,7 @@ class HeartbeatRequest(BaseModel):
 class DrainRequest(BaseModel):
     # Note: A machine drain itself, so no need for id :)
     model_config = ConfigDict(extra="forbid")
-    grace_period_seconds: int = Field(gt=0)
+    grace_period_seconds: int = Field(gt=0, strict=True)
 
 
 class DrainResponse(BaseModel):

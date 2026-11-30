@@ -19,7 +19,7 @@ class JobSubmitRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # ram >= 0
-    required_vram_mb: int = Field(gt=0)
+    required_vram_mb: int = Field(gt=0, strict=True)
     # Empty list means "any GPU model", per contract.
     gpu_models: list[str] = Field(default_factory=list)
     required_runtime: str = Field(min_length=1)
