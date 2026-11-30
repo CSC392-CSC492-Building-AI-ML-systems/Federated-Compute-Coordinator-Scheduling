@@ -364,7 +364,8 @@ async def report_lease(
     # 6, the Job is not on this lease any more -> refuse
     # 7, the Job is not STARTING or RUNNING -> refuse
     # 8, SUCCESS but the Job never got to RUNNING -> refuse
-    # 9, all good -> lease RELEASED, and close_lease decides what the Job does next
+    # 9, FAILURE because this Provider cannot run the Job -> stop offering this Job to it
+    # 10, all good -> lease RELEASED, and close_lease decides what the Job does next
     async with store.lock:
         # Cases 1-3
         lease = _find_owned_lease(store, lease_id, request.provider_id, LeaseStatus.ACTIVE)
@@ -396,7 +397,13 @@ async def report_lease(
         if request.outcome == LeaseOutcome.SUCCESS and job.status == JobStatus.STARTING:
             raise InvalidJobState(job.job_id, job.status.value, JobStatus.RUNNING.value)
 
-        # Case 9: SUCCESS -> job COMPLETED.
+        # Case 9: the Provider lacks what the Job needs, or has no disk space left for it.
+        # Running the Job again on this Provider would fail the same way.
+        # Only this Job is affected. Other Jobs can still go to this Provider.
+        if request.reason in (FailureReason.CAPABILITY_MISMATCH, FailureReason.DISK_FULL):
+            job.rejected_provider_ids.add(lease.provider_id)
+
+        # Case 10: SUCCESS -> job COMPLETED.
         # FAILURE -> job QUEUED to run again, or FAILED when no attempts are left.
         # The lease keeps the reason as plain text, so we pass its name.
         reason = request.reason.value if request.reason is not None else None
@@ -510,12 +517,6 @@ def close_lease(
     # Case 4: keep the reason so a FAILED job explains itself,
     # then QUEUED if attempts are left, otherwise FAILED.
     job.last_failure_reason = reason
-    if reason in (
-        FailureReason.CAPABILITY_MISMATCH.value,
-        FailureReason.DISK_FULL.value,
-        InternalReason.EXECUTION_TIMEOUT.value,
-    ):
-        job.rejected_provider_ids.add(lease.provider_id)
     if should_retry(job, reason, max_attempts):
         job.status = JobStatus.QUEUED
         job.queued_since = now
@@ -561,6 +562,13 @@ async def expire_execution_leases(store: Store, now: datetime, max_attempts: int
                 and lease.expires_at is not None
                 and now >= lease.expires_at
             ):
+                # The Provider stopped renewing, so something on that node is stuck.
+                # Running this Job there again would likely stall the same way.
+                # An old lease must not change its Job, so only the current lease counts.
+                # Check before close_lease clears current_lease_id.
+                job = store.jobs[lease.job_id]
+                if job.current_lease_id == lease.lease_id:
+                    job.rejected_provider_ids.add(lease.provider_id)
                 close_lease(
                     store,
                     lease.lease_id,

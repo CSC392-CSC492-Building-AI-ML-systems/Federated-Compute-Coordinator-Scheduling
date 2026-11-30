@@ -76,6 +76,7 @@ async def expire_queued_jobs(store: Store, now: datetime, queue_timeout_seconds:
                 continue
 
             # Case 3: time counts from the start of the current wait.
+            # Reaching the limit counts as too long, like every other deadline.
             if not has_waited_too_long(job, now, limit):
                 continue
 

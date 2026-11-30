@@ -107,8 +107,8 @@ async def expire_heartbeats(
     """Monitor check: Providers whose last heartbeat is older than the timeout.
 
     ACTIVE -> STALE; DRAINING Providers keep their Leases on heartbeat loss.
-    Revoke live Leases of stale Providers with reason PROVIDER_STALE. Accepted
-    work goes through the retry check; unanswered offers do not use an attempt.
+    Revoke live Leases with reason PROVIDER_STALE. Accepted work goes through
+    the retry check; unanswered offers do not use an attempt.
     """
     async with store.lock:
         expired_provider_ids = set()

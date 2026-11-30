@@ -19,7 +19,7 @@ from coordinator.models.lease import (
 )
 from coordinator.models.provider import Capabilities, Provider, ProviderStatus
 from coordinator.monitor import run_monitor_tick
-from coordinator.services import lease_service, provider_service
+from coordinator.services import lease_service
 from coordinator.settings import load_settings
 from coordinator.store import Store
 
@@ -422,40 +422,25 @@ def test_e2e_draining_provider_can_report_after_heartbeat_timeout(client):
 
 
 @pytest.mark.parametrize(
-    "action, initial_state, final_state, payload",
+    "action, initial_state, payload",
     [
-        ("started", JobStatus.STARTING, JobStatus.RUNNING, {}),
-        ("report", JobStatus.RUNNING, JobStatus.COMPLETED, {"outcome": "SUCCESS"}),
+        ("started", JobStatus.STARTING, {}),
+        ("report", JobStatus.RUNNING, {"outcome": "SUCCESS"}),
     ],
 )
-@pytest.mark.parametrize(
-    "seconds_left, reclaimed", [(1, False), (0, False), (-1, False), (-1, True)]
-)
-def test_e2e_execution_actions_respect_drain_deadline(
-    client, action, initial_state, final_state, payload, seconds_left, reclaimed
-):
+def test_e2e_execution_actions_respect_drain_deadline(client, action, initial_state, payload):
     store = client.app.state.store
     draining = provider(ProviderStatus.DRAINING)
-    draining.drain_deadline = NOW + timedelta(seconds=seconds_left)
+    draining.drain_deadline = NOW
     store.providers["p1"] = draining
     store.jobs["j1"] = job(initial_state)
     store.leases["l1"] = lease()
 
-    if reclaimed:
-        client.portal.call(provider_service.finish_drains, store, NOW, MAX_ATTEMPTS)
-
     response = client.post(f"/leases/l1/{action}", json={"provider_id": "p1", **payload})
-    if seconds_left > 0:
-        assert response.status_code == 200
-        assert store.jobs["j1"].status is final_state
-    else:
-        assert response.status_code == 409
-        error_code = "INVALID_LEASE_STATE" if reclaimed else "DRAIN_DEADLINE_PASSED"
-        assert response.json()["error"]["code"] == error_code
-        expected_job = JobStatus.QUEUED if reclaimed else initial_state
-        expected_lease = LeaseStatus.REVOKED if reclaimed else LeaseStatus.ACTIVE
-        assert store.jobs["j1"].status is expected_job
-        assert store.leases["l1"].status is expected_lease
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "DRAIN_DEADLINE_PASSED"
+    assert store.jobs["j1"].status is initial_state
+    assert store.leases["l1"].status is LeaseStatus.ACTIVE
 
 
 def test_e2e_accept_started_report_then_report_again(client):

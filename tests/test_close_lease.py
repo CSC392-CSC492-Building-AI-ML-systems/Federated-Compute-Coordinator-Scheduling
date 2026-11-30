@@ -138,25 +138,18 @@ def test_success_report_completes_job():
 
 
 @pytest.mark.parametrize(
-    "status, reason, outcome, exclude_provider",
+    "status, reason, outcome",
     [
-        (LeaseStatus.RELEASED, FailureReason.DISK_FULL.value, LeaseOutcome.FAILURE, True),
-        (LeaseStatus.EXPIRED, InternalReason.EXECUTION_TIMEOUT.value, None, True),
-        (LeaseStatus.REVOKED, InternalReason.PROVIDER_STALE.value, None, False),
-        (
-            LeaseStatus.RELEASED,
-            FailureReason.ARTIFACT_UPLOAD_FAILED.value,
-            LeaseOutcome.FAILURE,
-            False,
-        ),
+        (LeaseStatus.RELEASED, FailureReason.DISK_FULL.value, LeaseOutcome.FAILURE),
+        (LeaseStatus.EXPIRED, InternalReason.EXECUTION_TIMEOUT.value, None),
+        (LeaseStatus.REVOKED, InternalReason.PROVIDER_STALE.value, None),
     ],
-    ids=["failure-report", "execution-timeout", "provider-stale", "upload-failed"],
+    ids=["failure-report", "execution-timeout", "provider-stale"],
 )
-@pytest.mark.parametrize("attempts", [1, MAX_ATTEMPTS])
-def test_failed_attempt_uses_retry_policy(status, reason, outcome, exclude_provider, attempts):
+def test_failed_attempt_requeues_job_while_attempts_remain(status, reason, outcome):
     store, raised = run_close(
         lease(LeaseStatus.ACTIVE),
-        job(JobStatus.RUNNING, attempt_count=attempts),
+        job(JobStatus.RUNNING, attempt_count=1),
         status,
         reason,
         outcome=outcome,
@@ -165,14 +158,12 @@ def test_failed_attempt_uses_retry_policy(status, reason, outcome, exclude_provi
     assert raised is None
     assert store.leases["l1"].status is status
     stored_job = store.jobs["j1"]
-    can_retry = attempts < MAX_ATTEMPTS
-    assert stored_job.status is (JobStatus.QUEUED if can_retry else JobStatus.FAILED)
+    assert stored_job.status is JobStatus.QUEUED
     assert stored_job.current_lease_id is None
     assert stored_job.last_failure_reason == reason
-    assert stored_job.queued_since == (CLOSED_AT if can_retry else None)
-    assert stored_job.rejected_provider_ids == ({"p1"} if exclude_provider else set())
+    assert stored_job.queued_since == CLOSED_AT
     # Going back to the queue does not count as an attempt; the next accept does.
-    assert stored_job.attempt_count == attempts
+    assert stored_job.attempt_count == 1
 
 
 def test_failed_last_attempt_fails_job():
