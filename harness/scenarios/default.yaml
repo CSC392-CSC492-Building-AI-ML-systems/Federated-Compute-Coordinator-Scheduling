@@ -22,7 +22,13 @@ providers:
     tiers: [standard]
     actual_vram_mb: 6144
 
+  - name: node-l4
+    behavior: normal
+    capabilities: { gpu_model: L4, vram_mb: 24576, driver: "550.54", runtimes: [cuda12, pytorch2] }
+    tiers: [standard]
+
 jobs:
   - { tier: standard, min_vram_mb: 8192,  artifact_required: true,  count: 3, required_runtime: "cuda12", gpu_models: [] }
   - { tier: premium,  min_vram_mb: 32768, artifact_required: false, count: 1, required_runtime: "cuda12", gpu_models: ["A100"] }
   - { tier: standard, min_vram_mb: 8192,  artifact_required: false, count: 2, required_runtime: "cuda11", gpu_models: [] }
+  - { tier: standard, min_vram_mb: 16384, artifact_required: false, count: 1, required_runtime: "pytorch2", gpu_models: ["L4"] }
