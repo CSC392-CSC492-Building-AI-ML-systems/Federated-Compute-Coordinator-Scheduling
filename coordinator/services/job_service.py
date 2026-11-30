@@ -50,6 +50,10 @@ async def get_job(store: Store, job_id: str) -> Job:
             raise JobNotFound(f"Job '{job_id}' not found")
 
 
+def has_waited_too_long(job: Job, now: datetime, limit: timedelta) -> bool:
+    return now - (job.queued_since or job.created_at) >= limit
+
+
 async def expire_queued_jobs(store: Store, now: datetime, queue_timeout_seconds: float) -> None:
     """
     Fail Jobs that waited in the queue too long. No Provider took them in time.
@@ -70,10 +74,8 @@ async def expire_queued_jobs(store: Store, now: datetime, queue_timeout_seconds:
             if job.current_lease_id is not None:
                 continue
 
-            # Case 3: time counts from submission.
-            # A Job that ran, failed and came back to the queue keeps that start time.
-            # Reaching the limit counts as too long, like every other deadline.
-            if now - job.created_at < limit:
+            # Case 3: time counts from the start of the current wait.
+            if not has_waited_too_long(job, now, limit):
                 continue
 
             # Case 4: attempt_count stays the same. Only accept uses an attempt.

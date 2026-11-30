@@ -29,8 +29,14 @@ python -m pytest tests/ -v
 uvicorn coordinator.app:app --reload
 ```
 
-The server currently provides only FastAPI's documentation routes. CI runs
-skeleton import/layout checks and pre-commit style checks when a PR opens, reopens, or receives commits.
+Open [Swagger UI](http://127.0.0.1:8000/docs), select **Authorize**, and enter
+`test-key` for the local demo. Try `GET /status` to see counts by state.
+On a fresh start, all counts are zero.
+
+For a standalone deployment, set `COORDINATOR_API_KEY` before startup.
+Clients send the configured key in the `X-API-Key` header.
+
+CI runs skeleton import/layout checks and pre-commit style checks when a PR opens, reopens, or receives commits.
 A green check means the scaffold is intact, **not that backend features work**.
 Add behavior tests as the team implements each feature.
 

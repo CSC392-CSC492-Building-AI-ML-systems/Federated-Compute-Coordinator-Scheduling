@@ -50,5 +50,7 @@ class Job(BaseModel):
     # Count unanswered offers separately for each Provider, without using an attempt.
     offer_timeout_counts: dict[str, int] = Field(default_factory=dict)
     created_at: datetime
+    # A retried Job starts a new wait. For the first wait, use created_at.
+    queued_since: Optional[datetime] = Field(default=None, exclude=True)
     # Kept on the Job so a FAILED Job explains itself without looking up old Leases.
     last_failure_reason: Optional[str] = None

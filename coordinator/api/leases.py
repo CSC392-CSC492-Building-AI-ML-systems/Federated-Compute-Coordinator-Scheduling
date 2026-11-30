@@ -54,7 +54,10 @@ async def get_lease_offers(
     store: Store = Depends(get_store),
     received_at: datetime = Depends(get_received_at),
 ):
-    """Endpoint to obtain all offered leases and their job requirements for a specific provider."""
+    """List a Provider's unexpired offers.
+
+    Each item in `offers` contains its `lease` and job `requirements`.
+    """
     try:
         return await get_provider_lease_offers(store, provider_id, received_at)
     except ProviderNotFound as exc:

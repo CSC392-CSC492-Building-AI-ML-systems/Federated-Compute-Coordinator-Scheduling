@@ -74,13 +74,15 @@ def run_drain(status, request=GRACE, received_at=NOW, drain_deadline=None):
 
 
 @pytest.fixture
-def client():
+def client(api_headers):
     # Long loop intervals: the monitor ticks once at startup and then stays out of
     # the way, so a DRAINING Provider is not turned DRAINED in the middle of a test.
     settings = load_settings().model_copy(
         update={"monitor_interval_seconds": 3600, "scheduler_interval_seconds": 3600}
     )
-    with TestClient(create_app(clock=lambda: NOW, settings=settings)) as test_client:
+    with TestClient(
+        create_app(clock=lambda: NOW, settings=settings), headers=api_headers
+    ) as test_client:
         yield test_client
 
 

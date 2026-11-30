@@ -5,9 +5,10 @@ from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
 from coordinator.api import jobs, leases, providers, status
+from coordinator.api.tools.dependencies import require_api_key
 from coordinator.api.tools.errors import install_error_handlers
 from coordinator.monitor import monitor_loop
 from coordinator.scheduler import scheduler_loop
@@ -58,7 +59,11 @@ def create_app(
 
     app = FastAPI(title="Project 16 =)", lifespan=lifespan)
     for router in (providers.router, jobs.router, leases.router, status.router):
-        app.include_router(router)
+        app.include_router(
+            router,
+            dependencies=[Depends(require_api_key)],
+            responses={401: {"description": "Missing or invalid X-API-Key"}},
+        )
     install_error_handlers(app)
     return app
 

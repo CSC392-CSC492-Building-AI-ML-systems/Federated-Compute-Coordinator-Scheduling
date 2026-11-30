@@ -3,12 +3,13 @@ between QUEUED jobs and ACTIVE providers."""
 
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable
 
 from coordinator.models.job import JobStatus
 from coordinator.models.lease import LeaseStatus
 from coordinator.policies.matching import can_run
+from coordinator.services.job_service import has_waited_too_long
 from coordinator.services.lease_service import create_lease
 from coordinator.settings import Settings
 from coordinator.store import Store
@@ -21,6 +22,7 @@ async def run_matching(now: datetime, store: Store, settings: Settings) -> None:
     Iterates through all QUEUED jobs and attempts to find
     a provider for them.
     """
+    queue_limit = timedelta(seconds=settings.queue_timeout_seconds)
     assigned_providers = set()
     async with store.lock:
         for lease in store.leases.values():
@@ -29,6 +31,8 @@ async def run_matching(now: datetime, store: Store, settings: Settings) -> None:
 
         for job in store.jobs.values():
             if job.status != JobStatus.QUEUED or job.current_lease_id is not None:
+                continue
+            if has_waited_too_long(job, now, queue_limit):
                 continue
 
             for provider in store.providers.values():

@@ -46,9 +46,9 @@ def register_body(**overrides):
 
 
 @pytest.fixture
-def client():
+def client(api_headers):
     # `with` runs the app lifespan, so every test gets a fresh Store and a fixed clock.
-    with TestClient(create_app(clock=lambda: NOW)) as test_client:
+    with TestClient(create_app(clock=lambda: NOW), headers=api_headers) as test_client:
         yield test_client
 
 

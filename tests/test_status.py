@@ -94,13 +94,15 @@ def dump(store):
 
 
 @pytest.fixture
-def client():
+def client(api_headers):
     # Long loop intervals: the scheduler and monitor tick once at startup (empty
     # Store) and then stay out of the way, so the counts below are exact.
     settings = load_settings().model_copy(
         update={"monitor_interval_seconds": 3600, "scheduler_interval_seconds": 3600}
     )
-    with TestClient(create_app(clock=lambda: NOW, settings=settings)) as test_client:
+    with TestClient(
+        create_app(clock=lambda: NOW, settings=settings), headers=api_headers
+    ) as test_client:
         yield test_client
 
 

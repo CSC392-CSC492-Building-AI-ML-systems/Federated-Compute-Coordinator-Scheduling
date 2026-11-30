@@ -23,9 +23,7 @@ async def submit_job(
     store: Store = Depends(get_store),
     received_at: datetime = Depends(get_received_at),
 ):
-    """
-    Endpoint to submit a new job to the coordinator
-    """
+    """Submit a new job. The Coordinator sets `max_attempts` in its server configuration."""
     job = await job_service.submit_job(store, payload, received_at)
     return job
 

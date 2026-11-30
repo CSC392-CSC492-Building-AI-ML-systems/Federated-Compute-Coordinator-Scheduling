@@ -72,7 +72,10 @@ async def drain(
     store: Store = Depends(get_store),
     received_at: datetime = Depends(get_received_at),
 ):
-    """Start draining a Provider; the service owns the deadline and state transitions."""
+    """Stop assigning new work and let active leases finish within the grace period.
+
+    On heartbeat timeout, the Coordinator revokes its leases and marks it drained.
+    """
     try:
         provider = await provider_service.drain(store, provider_id, body, received_at)
     except provider_service.ProviderNotFound as exc:
