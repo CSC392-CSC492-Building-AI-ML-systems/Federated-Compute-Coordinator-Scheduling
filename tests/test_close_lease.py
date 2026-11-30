@@ -150,7 +150,7 @@ def test_success_report_completes_job():
             False,
         ),
     ],
-    ids=["disk-full", "execution-timeout", "provider-stale", "upload-failed"],
+    ids=["failure-report", "execution-timeout", "provider-stale", "upload-failed"],
 )
 @pytest.mark.parametrize("attempts", [1, MAX_ATTEMPTS])
 def test_failed_attempt_uses_retry_policy(status, reason, outcome, exclude_provider, attempts):
@@ -171,6 +171,7 @@ def test_failed_attempt_uses_retry_policy(status, reason, outcome, exclude_provi
     assert stored_job.last_failure_reason == reason
     assert stored_job.queued_since == (CLOSED_AT if can_retry else None)
     assert stored_job.rejected_provider_ids == ({"p1"} if exclude_provider else set())
+    # Going back to the queue does not count as an attempt; the next accept does.
     assert stored_job.attempt_count == attempts
 
 

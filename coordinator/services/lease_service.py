@@ -7,6 +7,7 @@ from typing import Optional
 from coordinator.models.job import JobStatus
 from coordinator.models.lease import (
     AcceptResponse,
+    FailureReason,
     InternalReason,
     JobRequirements,
     Lease,
@@ -24,7 +25,7 @@ from coordinator.models.lease import (
     StartedResponse,
 )
 from coordinator.models.provider import Provider, ProviderStatus
-from coordinator.policies.retry import RetryAction, failure_action, should_retry
+from coordinator.policies.retry import should_retry
 from coordinator.store import Store
 
 
@@ -314,12 +315,19 @@ async def renew_lease(
         if job.status != JobStatus.RUNNING:
             raise InvalidJobState(job.job_id, job.status.value, JobStatus.RUNNING.value)
 
-        # Case 8: once the drain deadline is reached, the monitor takes the lease back.
+        # Case 8: at the drain deadline itself, the drain time is already up.
+        # The monitor will take the lease back.
+        # The drain deadline only counts while the Provider is draining.
         drain_deadline = _check_drain_deadline(provider, received_at)
 
         # Case 9: add the time to the old deadline, not to now.
+        # Why: the Harness renews 3 s every 3 s, so its lease stays the same distance ahead.
         # Apply the limits before adding the requested seconds, which can overflow.
+        # Limit 1: the lease ends at most max_lease_remaining_seconds after now.
+        # Why: renewing over and over must not pile up time without end.
         latest_allowed = received_at + timedelta(seconds=max_lease_remaining_seconds)
+        # Limit 2: a draining Provider must finish by its drain deadline.
+        # This can move expires_at earlier. The contract wants that.
         if drain_deadline is not None:
             latest_allowed = min(latest_allowed, drain_deadline)
         allowed_seconds = (latest_allowed - lease.expires_at) // timedelta(seconds=1)
@@ -502,7 +510,11 @@ def close_lease(
     # Case 4: keep the reason so a FAILED job explains itself,
     # then QUEUED if attempts are left, otherwise FAILED.
     job.last_failure_reason = reason
-    if failure_action(reason) is RetryAction.RETRY_ELSEWHERE:
+    if reason in (
+        FailureReason.CAPABILITY_MISMATCH.value,
+        FailureReason.DISK_FULL.value,
+        InternalReason.EXECUTION_TIMEOUT.value,
+    ):
         job.rejected_provider_ids.add(lease.provider_id)
     if should_retry(job, reason, max_attempts):
         job.status = JobStatus.QUEUED

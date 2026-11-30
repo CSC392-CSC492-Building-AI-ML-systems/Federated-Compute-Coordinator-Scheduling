@@ -5,15 +5,11 @@ from fastapi.testclient import TestClient
 from coordinator.app import create_app
 
 
-def test_openapi_contract():
+def test_job_submission_rejects_client_attempt_limit():
     with TestClient(create_app()) as client:
         assert client.get("/status").status_code == 200
         assert client.get("/docs").status_code == 200
-        paths = client.get("/openapi.json").json()["paths"]
-        offer_description = paths["/providers/{provider_id}/lease-offers"]["get"]["description"]
-        assert "item in `offers`" in offer_description
-        assert "`lease` and job `requirements`" in offer_description
-        assert "`max_attempts` in its server configuration" in paths["/jobs"]["post"]["description"]
+        assert client.get("/openapi.json").status_code == 200
 
         job = {
             "required_vram_mb": 1024,

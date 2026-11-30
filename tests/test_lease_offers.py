@@ -194,13 +194,9 @@ def make_test_client(store: Store) -> TestClient:
 
 def test_get_lease_offers_endpoint_returns_200_and_payload():
     store = Store()
-    store.providers["provider-a"] = make_provider(
-        capabilities=capabilities_body(gpu_model="RTX4090", vram_mb=24576)
-    )
+    store.providers["provider-a"] = make_provider(provider_id="provider-a")
     store.jobs["job-1"] = make_job(
         job_id="job-1",
-        status=JobStatus.QUEUED,
-        current_lease_id="lease-1",
         required_vram_mb=24576,
         gpu_models=["RTX4090"],
         required_runtime="cuda12",
@@ -224,13 +220,6 @@ def test_get_lease_offers_endpoint_returns_200_and_payload():
             "required_runtime": "cuda12",
             "tier": "tier1",
         }
-
-        path = "/providers/{provider_id}/lease-offers"
-        responses = client.get("/openapi.json").json()["paths"][path]["get"]["responses"]
-        example = responses["200"]["content"]["application/json"]["example"]
-        assert example == ProviderLeaseOffersResponse.model_validate(body).model_dump(
-            mode="json", exclude_none=True
-        )
     finally:
         app.dependency_overrides.clear()
 

@@ -143,7 +143,7 @@ def test_other_provider_lease_is_preserved(store):
     assert (store.leases["l"].model_dump(), store.jobs["j"].model_dump()) == before
 
 
-def test_only_expired_active_providers_lose_work(store):
+def test_multiple_expired_providers_leave_fresh_provider_work_untouched(store):
     for suffix, status, age in [
         ("2", ProviderStatus.DRAINING, 20),
         ("3", ProviderStatus.ACTIVE, 5),
