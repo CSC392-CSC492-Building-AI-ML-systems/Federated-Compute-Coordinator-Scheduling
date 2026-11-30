@@ -2,13 +2,14 @@
 
 import asyncio
 import json
+
 import pytest
 
 from harness.checks import CHECKS, run_checks
-from harness.checks.lease import check_capability_lie, check_reject_lease
-from harness.checks.liveness import check_clock_skew, check_disappear
 from harness.checks.execution import check_disk_full, check_drain_mid_job, check_upload_fail
 from harness.checks.invariants import check_invariants
+from harness.checks.lease import check_capability_lie, check_reject_lease
+from harness.checks.liveness import check_clock_skew, check_disappear
 from harness.runner import collect_final_state, write_report
 
 
