@@ -48,6 +48,34 @@ router = APIRouter()
     "/providers/{provider_id}/lease-offers",
     status_code=200,
     response_model=ProviderLeaseOffersResponse,
+    responses={
+        200: {
+            "content": {
+                "application/json": {
+                    "example": {
+                        "offers": [
+                            {
+                                "lease": {
+                                    "lease_id": "lease-1",
+                                    "job_id": "job-1",
+                                    "provider_id": "provider-a",
+                                    "status": "OFFERED",
+                                    "offer_deadline": "2026-09-28T12:00:05Z",
+                                    "created_at": "2026-09-28T12:00:00Z",
+                                },
+                                "requirements": {
+                                    "required_vram_mb": 24576,
+                                    "gpu_models": ["RTX4090"],
+                                    "required_runtime": "cuda12",
+                                    "tier": "tier1",
+                                },
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    },
 )
 async def get_lease_offers(
     provider_id: str,
@@ -57,6 +85,7 @@ async def get_lease_offers(
     """List a Provider's unexpired offers.
 
     Each item in `offers` contains its `lease` and job `requirements`.
+    Lease fields that have yet to be set are returned as `null`.
     """
     try:
         return await get_provider_lease_offers(store, provider_id, received_at)
