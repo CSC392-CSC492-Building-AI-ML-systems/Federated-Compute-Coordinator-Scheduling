@@ -24,19 +24,24 @@ from coordinator.store import Store
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
-def get_store(request: Request) -> Store:
+# These are async on purpose.
+# FastAPI sends a plain def dependency to a worker thread and back on every request.
+# These only read app.state, read the clock, or compare the key.
+
+
+async def get_store(request: Request) -> Store:
     # The app owns one Store (created in its lifespan). Reading it from app.state
     # lets each test app get a fresh, isolated Store.
     return request.app.state.store
 
 
-def get_settings(request: Request) -> Settings:
+async def get_settings(request: Request) -> Settings:
     # create_app loads the settings once. A test app can pass its own.
     # Routes hand services only the numbers they need, not the whole Settings.
     return request.app.state.settings
 
 
-def require_api_key(
+async def require_api_key(
     api_key: Optional[str] = Security(api_key_header),
     settings: Settings = Depends(get_settings),
 ) -> None:
@@ -46,7 +51,7 @@ def require_api_key(
         raise ApiError(401, "INVALID_API_KEY", "Missing or invalid X-API-Key")
 
 
-def get_received_at(request: Request) -> datetime:
+async def get_received_at(request: Request) -> datetime:
     # Resolved before the handler runs, so the time is taken when the request
     # arrives, not after waiting for the Store lock.
     return request.app.state.clock()
