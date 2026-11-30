@@ -397,9 +397,9 @@ def seed_open_offer(client):
     store.leases["l1"] = lease(LeaseStatus.OFFERED, expires_at=None)
 
 
-def test_e2e_draining_provider_can_report_after_heartbeat_timeout(client):
+def test_e2e_draining_provider_cannot_report_after_heartbeat_timeout(client):
     store = client.app.state.store
-    settings = client.app.state.settings
+    settings = client.app.state.settings.model_copy(update={"max_attempts": 2})
     draining = provider(ProviderStatus.DRAINING)
     draining.registered_at = NOW - timedelta(seconds=settings.heartbeat_timeout_seconds + 1)
     draining.last_heartbeat_at = draining.registered_at
@@ -411,13 +411,13 @@ def test_e2e_draining_provider_can_report_after_heartbeat_timeout(client):
     client.portal.call(run_monitor_tick, store, NOW, settings)
     reported = client.post("/leases/l1/report", json={"provider_id": "p1", "outcome": "SUCCESS"})
 
-    assert reported.status_code == 200
-    assert reported.json()["job_status"] == "COMPLETED"
-    assert store.leases["l1"].status is LeaseStatus.RELEASED
-    assert draining.status is ProviderStatus.DRAINING
-
-    client.portal.call(run_monitor_tick, store, NOW, settings)
+    assert reported.status_code == 409
+    assert reported.json()["error"]["code"] == "INVALID_LEASE_STATE"
     assert draining.status is ProviderStatus.DRAINED
+    assert store.leases["l1"].status is LeaseStatus.REVOKED
+    assert store.leases["l1"].reason == "PROVIDER_STALE"
+    assert store.jobs["j1"].status is JobStatus.QUEUED
+    assert store.jobs["j1"].current_lease_id is None
     assert store.jobs["j1"].attempt_count == 1
 
 

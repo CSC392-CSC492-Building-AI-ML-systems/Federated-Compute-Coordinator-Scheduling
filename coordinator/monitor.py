@@ -11,11 +11,12 @@ logger = logging.getLogger(__name__)
 
 
 async def run_monitor_tick(store: Store, now: datetime, settings: Settings) -> None:
-    # 1 Heartbeat timeout: ACTIVE -> STALE.
+    # 1 Heartbeat timeout: ACTIVE -> STALE, DRAINING -> DRAINED.
     await provider_service.expire_heartbeats(
         store, now, settings.heartbeat_timeout_seconds, settings.max_attempts
     )
     # 2 Drain end: DRAINING with no live Lease, or past drain_deadline -> DRAINED.
+    #    Runs after step 1, so it only sees Providers that are still in contact.
     await provider_service.finish_drains(store, now, settings.max_attempts)
     # Provider loss and drain reclaim take precedence over Lease timeouts.
     await lease_service.expire_offers(

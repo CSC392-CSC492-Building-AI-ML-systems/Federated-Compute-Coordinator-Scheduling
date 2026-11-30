@@ -106,7 +106,7 @@ async def expire_heartbeats(
 ) -> None:
     """Monitor check: Providers whose last heartbeat is older than the timeout.
 
-    ACTIVE -> STALE; DRAINING Providers keep their Leases on heartbeat loss.
+    ACTIVE -> STALE; DRAINING -> DRAINED (new rule, see docs/provider-tasks).
     Revoke live Leases with reason PROVIDER_STALE. Accepted work goes through
     the retry check; unanswered offers do not use an attempt.
     """
@@ -114,10 +114,14 @@ async def expire_heartbeats(
         expired_provider_ids = set()
         for provider in store.providers.values():
             if (
-                provider.status == ProviderStatus.ACTIVE
+                provider.status in (ProviderStatus.DRAINING, ProviderStatus.ACTIVE)
                 and (now - provider.last_heartbeat_at).total_seconds() > timeout_seconds
             ):
-                provider.status = ProviderStatus.STALE
+                provider.status = (
+                    ProviderStatus.STALE
+                    if provider.status == ProviderStatus.ACTIVE
+                    else ProviderStatus.DRAINED
+                )
                 expired_provider_ids.add(provider.provider_id)
 
         if not expired_provider_ids:
