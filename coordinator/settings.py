@@ -1,11 +1,12 @@
 """Coordinator settings from config/coordinator.yaml and the API key override."""
 
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Union
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "coordinator.yaml"
 
@@ -29,6 +30,15 @@ class Settings(BaseModel):
     max_attempts: int = Field(ge=1)
     offer_timeouts_before_exclude: int = Field(ge=1)
     queue_timeout_seconds: float = Field(gt=0)
+
+    @field_validator("lease_duration_seconds", "max_lease_remaining_seconds")
+    @classmethod
+    def validate_lease_duration(cls, seconds: float) -> float:
+        try:
+            _ = datetime.now(timezone.utc) + timedelta(seconds=seconds)
+        except OverflowError as exc:
+            raise ValueError("lease deadline is outside the supported datetime range") from exc
+        return seconds
 
 
 def load_settings(path: Union[str, Path] = DEFAULT_CONFIG_PATH) -> Settings:

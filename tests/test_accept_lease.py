@@ -221,6 +221,18 @@ def test_service_refused_accept_changes_nothing(case, expected):
     assert store.leases["l1"] == seeds["stored_lease"]
 
 
+def test_service_accept_deadline_overflow_changes_nothing():
+    offered = lease()
+    offered.offer_deadline = datetime.max.replace(tzinfo=timezone.utc)
+    store, raised = run_accept(
+        stored_lease=offered, received_at=offered.offer_deadline - timedelta(seconds=1)
+    )
+
+    assert isinstance(raised, OverflowError)
+    assert store.leases["l1"] == offered
+    assert store.jobs["j1"] == job()
+
+
 # --- API layer: the service is replaced by a fake ----------------------------
 
 
@@ -274,6 +286,21 @@ def test_route_rejects_bad_body_before_the_service(client, monkeypatch, body):
 
 
 # --- End to end --------------------------------------------------------------
+
+
+def test_e2e_accept_with_default_settings(api_headers):
+    with TestClient(create_app(clock=lambda: NOW), headers=api_headers) as client:
+        store = client.app.state.store
+        store.providers["p1"] = provider()
+        store.jobs["j1"] = job()
+        store.leases["l1"] = lease()
+
+        response = client.post("/leases/l1/accept", json={"provider_id": "p1"})
+
+        assert response.status_code == 200
+        assert response.json()["expires_at"] == "2026-11-05T12:00:10Z"
+        assert store.leases["l1"].status is LeaseStatus.ACTIVE
+        assert store.jobs["j1"] == job(JobStatus.STARTING, attempt_count=1)
 
 
 def test_e2e_accept_then_accept_again(client):

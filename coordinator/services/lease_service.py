@@ -199,10 +199,13 @@ async def accept_lease(
         if job.status != JobStatus.QUEUED or job.current_lease_id != lease_id:
             raise LeaseNotCurrent(lease_id, job.job_id)
 
+        # Calculate the deadline before changing either record.
+        expires_at = received_at + timedelta(seconds=lease_duration_seconds)
+
         # Case 7: this is the only place attempt_count goes up.
         lease.status = LeaseStatus.ACTIVE
         lease.accepted_at = received_at
-        lease.expires_at = received_at + timedelta(seconds=lease_duration_seconds)
+        lease.expires_at = expires_at
         job.status = JobStatus.STARTING
         job.attempt_count += 1
 
