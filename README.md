@@ -5,16 +5,18 @@ runtime, and service tier. Providers register, send heartbeats, and use leases
 to accept and report work. When a provider drops out, the Coordinator can
 revoke its lease and retry the job on another eligible provider.
 
-The local demo uses simulated providers and runs on a CPU. The Coordinator
-keeps state in memory. Run one server process and restart it between scenarios
-to clear jobs, leases, and providers from the previous run.
+The demo runs on a CPU with simulated providers.
 
-## Start the Coordinator
+## Quick start
 
-From the root of a fresh checkout, open a terminal. Use Python 3.11, the version
-CI uses. The Windows demo also works with Python 3.14.
+Use Python 3.11, the version used in CI. Check with `python --version` on
+Windows or `python3 --version` on macOS and Linux. Run the commands from the
+root of the checkout, where `requirements.txt` is located.
 
-The built-in scenarios connect to the Coordinator on port `8000`.
+### Start the Coordinator
+
+In the first terminal, install dependencies and start the server on port
+`8000`, which the Harness uses.
 
 **Windows PowerShell**
 
@@ -32,14 +34,14 @@ python3 -m venv .venv
 .venv/bin/python -m uvicorn coordinator.app:app --host 127.0.0.1 --port 8000
 ```
 
-Wait for Uvicorn to print `Application startup complete`. Optionally, open
-[Swagger UI](http://127.0.0.1:8000/docs) and run `GET /status` to see that the
-fresh Coordinator has no records.
+Wait for Uvicorn to print `Application startup complete`. You can check that
+the server is ready on the [status endpoint](http://127.0.0.1:8000/status) or
+try the API in [Swagger UI](http://127.0.0.1:8000/docs).
 
-## Run the Normal scenario
+### Run the Normal scenario
 
-Keep the server running. From the repository root in a second terminal, run
-the normal scenario.
+Keep the server running. Open a second terminal in the repository root and
+run Normal, the smoke test with two providers and four jobs.
 
 **Windows PowerShell**
 
@@ -53,8 +55,10 @@ the normal scenario.
 .venv/bin/python -m harness.runner harness/scenarios/normal.yaml
 ```
 
-The run takes about 45 seconds and writes `harness/scenarios/normal_report.json`.
-Open the report and verify the recorded final state.
+### Verify the result
+
+The run takes about 45 seconds and prints the path to its report. Open
+`harness/scenarios/normal_report.json` and check the final state.
 
 | Report field | Expected result |
 | --- | --- |
@@ -62,17 +66,22 @@ Open the report and verify the recorded final state.
 | `final_state.leases` | Four leases, each with `status` set to `RELEASED` and `outcome` set to `SUCCESS`. |
 | `final_state.providers` | Two providers with `status` set to `ACTIVE` in the report snapshot. |
 
-The Normal scenario has no dedicated Harness checks, so the printed summary
-shows `0 PASS, 0 FAIL, 0 NOT_IMPLEMENTED`. Use the report fields above to verify
-the run. You can look up the reported job IDs with `GET /jobs/{job_id}` in
-Swagger UI. When done, press **Ctrl+C** in the server terminal.
+Check `summary` for any failed checks or errors. Use the job and lease records
+above to confirm completion, even when the command exits successfully. You
+can also look up a reported job ID with `GET /jobs/{job_id}` in Swagger UI.
 
-## Try recovery
+## Try another scenario
 
-To see recovery, restart the Coordinator and replace `normal.yaml` in the
-same command with `disappear.yaml`. In the new report, `node-vanishes` is
-`STALE`, its lease is `REVOKED` with reason `PROVIDER_STALE`, and both
-jobs finish. The retried job has `attempt_count: 2`.
+The Coordinator keeps state in memory. Stop it with **Ctrl+C** and restart it
+before each scenario to clear the previous jobs, leases, and providers.
+Replace `normal.yaml` in the same command with one of these files.
+
+- `default.yaml` runs the combined demo with simulated heartbeat loss and
+  capability mismatch. Check `default_report.json` to see which jobs
+  completed and which needed a retry.
+- `disappear.yaml` isolates heartbeat recovery. Expect `node-vanishes` to
+  become `STALE`, its lease to be `REVOKED` with reason `PROVIDER_STALE`,
+  and both jobs to complete. The retried job has `attempt_count` equal to `2`.
 
 See the [scenario files](harness/scenarios/) for other inputs.
 
@@ -83,8 +92,9 @@ See the [scenario files](harness/scenarios/) for other inputs.
 - Each scenario configures providers and job requirements. The shared
   settings supply the default provider timing.
   [Harness defaults](harness/scenarios/shared.yaml).
-- Run `python -m pytest tests/ -q` with the project's virtual environment
-  interpreter. The test suite starts its own application instances.
+- Run `.\.venv\Scripts\python.exe -m pytest tests/ -q` on Windows or
+  `.venv/bin/python -m pytest tests/ -q` on macOS and Linux. The test suite
+  starts its own application instances.
 
 The scheduler assigns work, and the monitor handles provider and lease
 deadlines. [API routes](coordinator/api/), [scheduler](coordinator/scheduler.py),
