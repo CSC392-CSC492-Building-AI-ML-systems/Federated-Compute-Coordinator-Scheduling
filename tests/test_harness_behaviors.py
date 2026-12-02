@@ -17,6 +17,7 @@ from harness.behaviors import (
     UploadFail,
     make_behavior,
 )
+from harness.errors import CoordinatorError
 from harness.provider import FakeProvider
 
 T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -170,6 +171,59 @@ def test_provider_stops_when_silent():
     assert event_names(provider).count("went_silent") == 1
 
 
+@pytest.mark.parametrize(
+    "status_code, expected_status, keeps_heartbeating",
+    [(409, "DRAINED", False), (503, "DRAINING", True)],
+    ids=["drain-finished", "temporary-error"],
+)
+def test_draining_provider_handles_heartbeat_error(
+    status_code, expected_status, keeps_heartbeating
+):
+    class DrainingClient(RecordingClient):
+        async def heartbeat(self, provider_id, provider_time=None):
+            if self.provider_times:
+                raise CoordinatorError(status_code, "HEARTBEAT_FAILED", "heartbeat rejected")
+            self.provider_times.append(provider_time)
+            return {"status": "DRAINING"}
+
+    client = DrainingClient()
+    provider = FakeProvider(client, "p1", "A100", 40960, ["cuda12"], ["standard"])
+
+    async def scenario():
+        await provider.register(T0)
+        await provider.drain(T0, grace_period_seconds=6)
+        await provider.tick(T0 + timedelta(seconds=1))
+        await provider.tick(T0 + timedelta(seconds=2))
+
+    asyncio.run(scenario())
+
+    assert client.accepts == []
+    assert len(client.offers) == 1
+    assert provider.status == expected_status
+    assert provider.is_heartbeating is keeps_heartbeating
+    assert ("drained" in event_names(provider)) is (expected_status == "DRAINED")
+    assert provider.events[-1]["event"] == "request_failed"
+    assert provider.events[-1]["http_status"] == status_code
+
+
+@pytest.mark.parametrize(
+    "status_code, lease_id",
+    [(409, None), (503, "lease-1")],
+    ids=["lease-lost", "temporary-error"],
+)
+def test_provider_handles_renewal_error(status_code, lease_id):
+    class RenewalClient(RecordingClient):
+        async def renew(self, lease_id, provider_id, extend_seconds):
+            raise CoordinatorError(status_code, "RENEW_FAILED", "renewal rejected")
+
+    provider = run(RenewalClient(), 2, params={"renew_interval_sec": 1, "duration_sec": 5})
+
+    assert provider.lease_id == lease_id
+    assert ("lease_lost" in event_names(provider)) is (lease_id is None)
+    assert provider.events[-1]["event"] == "request_failed"
+    assert provider.events[-1]["http_status"] == status_code
+
+
 def test_make_behavior_builds_disappear():
     behavior = make_behavior("disappear", {"disappear_after_heartbeats": 3})
     assert type(behavior) is Disappear
@@ -257,23 +311,27 @@ def test_disk_full_fails_early_then_succeeds():
     ]
     # fail_after_sec: 2 (even though duration_sec is 5)
     params = {"fail_times": 1, "fail_after_sec": 2, "duration_sec": 5}
-    # t=1 accept lease-1, finishes early at t=3 (after 2s run_sec)
-    run(client, 3, behavior=DiskFull(params), params=params)
+    # The first job fails early at t=3. The second runs for all 5 seconds.
+    run(client, 9, behavior=DiskFull(params), params=params)
 
-    assert client.reports == [("lease-1", "FAILURE", "DISK_FULL")]
+    assert client.reports == [("lease-1", "FAILURE", "DISK_FULL"), ("lease-2", "SUCCESS", None)]
 
 
 def test_drain_mid_job_triggers_drain_at_specified_time():
     client = RecordingClient()
-    params = {"drain_after_sec": 2, "grace_period_seconds": 6, "duration_sec": 5}
-    # Run for 3 seconds:
-    # t=1: accepts job (job_started_at = T0 + 1s)
-    # t=3: (now - job_started_at) is 2s >= drain_after_sec -> triggers drain
-    provider = run(client, 3, behavior=DrainMidJob(params), params=params)
+    params = {
+        "drain_after_sec": 2,
+        "grace_period_seconds": 6,
+        "duration_sec": 5,
+        "heartbeat_interval_sec": 2,
+    }
+    # Accept at t=1, start draining at t=3, and keep running at t=4.
+    provider = run(client, 4, behavior=DrainMidJob(params), params=params)
 
     assert client.drains == [("p1", 6)]
     assert provider.status == "DRAINING"
-    assert "drain_started" in event_names(provider)
+    drain_times = [event["t"] for event in provider.events if event["event"] == "drain_started"]
+    assert drain_times == [(T0 + timedelta(seconds=3)).isoformat()]
 
 
 # reject_lease

@@ -5,6 +5,7 @@ turns error responses and network failures into exceptions.
 """
 
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -162,3 +163,28 @@ def test_get_lease_offers_flattens_the_coordinator_shape():
     offers = run_with_transport(handler, lambda client: client.get_lease_offers("provider-a"))
 
     assert offers == [{"lease_id": "lease-1", "job_id": "job-1", "requirements": requirements}]
+
+
+@pytest.mark.parametrize(
+    "outcome, reason, expected",
+    [
+        ("SUCCESS", None, {"provider_id": "provider-a", "outcome": "SUCCESS"}),
+        (
+            "FAILURE",
+            "DISK_FULL",
+            {"provider_id": "provider-a", "outcome": "FAILURE", "reason": "DISK_FULL"},
+        ),
+    ],
+)
+def test_report_sends_reason_only_when_provided(outcome, reason, expected):
+    def handler(request):
+        assert request.method == "POST"
+        assert request.url.path == "/leases/lease-1/report"
+        assert json.loads(request.content) == expected
+        return httpx.Response(200, json={"lease_status": "RELEASED"})
+
+    response = run_with_transport(
+        handler, lambda client: client.report("lease-1", "provider-a", outcome, reason)
+    )
+
+    assert response["lease_status"] == "RELEASED"
