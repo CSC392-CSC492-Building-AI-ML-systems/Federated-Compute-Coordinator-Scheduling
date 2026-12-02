@@ -24,7 +24,7 @@ from coordinator.models.lease import (
     ReportResponse,
     StartedResponse,
 )
-from coordinator.models.provider import ProviderStatus
+from coordinator.models.provider import Provider, ProviderStatus
 from coordinator.policies.retry import should_retry
 from coordinator.store import Store
 
@@ -152,6 +152,15 @@ def _find_owned_lease(
     return lease
 
 
+def _check_drain_deadline(provider: Provider, received_at: datetime) -> Optional[datetime]:
+    if provider.status != ProviderStatus.DRAINING:
+        return None
+    deadline = provider.drain_deadline
+    if deadline is not None and received_at >= deadline:
+        raise DrainDeadlinePassed(provider.provider_id, deadline)
+    return deadline
+
+
 async def accept_lease(
     store: Store,
     lease_id: str,
@@ -191,10 +200,13 @@ async def accept_lease(
         if job.status != JobStatus.QUEUED or job.current_lease_id != lease_id:
             raise LeaseNotCurrent(lease_id, job.job_id)
 
+        # Calculate the deadline before changing either record.
+        expires_at = received_at + timedelta(seconds=lease_duration_seconds)
+
         # Case 7: this is the only place attempt_count goes up.
         lease.status = LeaseStatus.ACTIVE
         lease.accepted_at = received_at
-        lease.expires_at = received_at + timedelta(seconds=lease_duration_seconds)
+        lease.expires_at = expires_at
         job.status = JobStatus.STARTING
         job.attempt_count += 1
 
@@ -231,11 +243,12 @@ async def mark_lease_started(
         if received_at >= lease.expires_at:
             raise LeaseExpired(lease_id, lease.expires_at)
 
-        # Case 5: DRAINING is allowed, because a drain only stops new offers.
+        # Case 5: DRAINING is allowed until the drain deadline.
         # STALE or DRAINED should never happen. The monitor takes their leases back first.
         provider = store.providers[lease.provider_id]
         if provider.status not in (ProviderStatus.ACTIVE, ProviderStatus.DRAINING):
             raise ProviderNotActive(provider.provider_id, provider.status.value)
+        _check_drain_deadline(provider, received_at)
 
         job = store.jobs[lease.job_id]
         # Case 6: should never happen. We keep it in case of a bug elsewhere.
@@ -305,25 +318,23 @@ async def renew_lease(
         # Case 8: at the drain deadline itself, the drain time is already up.
         # The monitor will take the lease back.
         # The drain deadline only counts while the Provider is draining.
-        drain_deadline = None
-        if provider.status == ProviderStatus.DRAINING:
-            drain_deadline = provider.drain_deadline
-        if drain_deadline is not None and received_at >= drain_deadline:
-            raise DrainDeadlinePassed(provider.provider_id, drain_deadline)
+        drain_deadline = _check_drain_deadline(provider, received_at)
 
         # Case 9: add the time to the old deadline, not to now.
         # Why: the Harness renews 3 s every 3 s, so its lease stays the same distance ahead.
-        new_expires_at = lease.expires_at + timedelta(seconds=request.extend_seconds)
-
+        # Apply the limits before adding the requested seconds, which can overflow.
         # Limit 1: the lease ends at most max_lease_remaining_seconds after now.
         # Why: renewing over and over must not pile up time without end.
         latest_allowed = received_at + timedelta(seconds=max_lease_remaining_seconds)
-        new_expires_at = min(new_expires_at, latest_allowed)
-
         # Limit 2: a draining Provider must finish by its drain deadline.
         # This can move expires_at earlier. The contract wants that.
         if drain_deadline is not None:
-            new_expires_at = min(new_expires_at, drain_deadline)
+            latest_allowed = min(latest_allowed, drain_deadline)
+        allowed_seconds = (latest_allowed - lease.expires_at) // timedelta(seconds=1)
+        if request.extend_seconds > allowed_seconds:
+            new_expires_at = latest_allowed
+        else:
+            new_expires_at = lease.expires_at + timedelta(seconds=request.extend_seconds)
 
         lease.expires_at = new_expires_at
 
@@ -364,11 +375,12 @@ async def report_lease(
         if received_at >= lease.expires_at:
             raise LeaseExpired(lease_id, lease.expires_at)
 
-        # Case 5: DRAINING is allowed, because a draining Provider is finishing its work.
+        # Case 5: DRAINING is allowed until the drain deadline.
         # STALE or DRAINED should never happen. The monitor takes their leases back first.
         provider = store.providers[lease.provider_id]
         if provider.status not in (ProviderStatus.ACTIVE, ProviderStatus.DRAINING):
             raise ProviderNotActive(provider.provider_id, provider.status.value)
+        _check_drain_deadline(provider, received_at)
 
         job = store.jobs[lease.job_id]
         # Case 6: should never happen. We keep it in case of a bug elsewhere.
@@ -507,6 +519,7 @@ def close_lease(
     job.last_failure_reason = reason
     if should_retry(job, reason, max_attempts):
         job.status = JobStatus.QUEUED
+        job.queued_since = now
     else:
         job.status = JobStatus.FAILED
 
@@ -584,7 +597,9 @@ async def get_lease(store: Store, lease_id: str) -> Lease:
         return lease.model_copy(deep=True)
 
 
-async def get_provider_lease_offers(store: Store, provider_id: str) -> ProviderLeaseOffersResponse:
+async def get_provider_lease_offers(
+    store: Store, provider_id: str, now: datetime
+) -> ProviderLeaseOffersResponse:
     async with store.lock:
         if provider_id not in store.providers:
             raise ProviderNotFound(provider_id)
@@ -592,7 +607,11 @@ async def get_provider_lease_offers(store: Store, provider_id: str) -> ProviderL
         offers = []
         # Only this provider's unfinished leases, so a poll does not slow down as history grows.
         for lease in store.leases.unfinished_for(provider_id):
-            if lease.provider_id == provider_id and lease.status == LeaseStatus.OFFERED:
+            if (
+                lease.provider_id == provider_id
+                and lease.status == LeaseStatus.OFFERED
+                and now < lease.offer_deadline
+            ):
                 job = store.jobs[lease.job_id]
 
                 requirements = JobRequirements(
@@ -625,6 +644,8 @@ async def reject_lease(
 
         if lease.status != LeaseStatus.OFFERED:
             raise InvalidLeaseState(lease_id, lease.status.value, LeaseStatus.OFFERED.value)
+        if now >= lease.offer_deadline:
+            raise OfferExpired(lease_id, lease.offer_deadline)
 
         job = store.jobs[lease.job_id]
         job.rejected_provider_ids.add(lease.provider_id)

@@ -5,9 +5,9 @@ import pytest
 
 from coordinator.models.job import Job, JobStatus
 from coordinator.models.lease import TERMINAL_LEASE_STATUSES, Lease, LeaseStatus
-from coordinator.models.provider import Capabilities, Provider, ProviderStatus
+from coordinator.models.provider import Capabilities, HeartbeatRequest, Provider, ProviderStatus
 from coordinator.monitor import run_monitor_tick
-from coordinator.services.provider_service import expire_heartbeats
+from coordinator.services.provider_service import expire_heartbeats, heartbeat
 from coordinator.settings import load_settings
 from coordinator.store import Store
 
@@ -88,6 +88,40 @@ def test_fresh_heartbeat_including_boundary_is_unchanged(store, age, provider_st
     asyncio.run(expire_heartbeats(store, NOW, 15, max_attempts=3))
     assert (store.providers["p"].model_dump(), store.leases["l"].model_dump()) == before
     assert store.jobs["j"].current_lease_id == "l"
+
+
+def test_delayed_heartbeat_preserves_healthy_provider_lease(store):
+    store.jobs["j"].status = JobStatus.RUNNING
+    store.leases["l"].status = LeaseStatus.ACTIVE
+    fresh_at = NOW - timedelta(seconds=3)
+    older_at = NOW - timedelta(seconds=6)
+
+    async def scenario():
+        await heartbeat(store, "p", HeartbeatRequest(), fresh_at)
+        await heartbeat(store, "p", HeartbeatRequest(), older_at)
+        await expire_heartbeats(store, NOW, 5, max_attempts=3)
+
+    asyncio.run(scenario())
+
+    assert store.providers["p"].last_heartbeat_at == fresh_at
+    assert store.providers["p"].status is ProviderStatus.ACTIVE
+    assert store.leases["l"].status is LeaseStatus.ACTIVE
+
+
+@pytest.mark.parametrize(
+    "offset, expected",
+    [(-1, ProviderStatus.STALE), (0, ProviderStatus.STALE), (1, ProviderStatus.ACTIVE)],
+)
+def test_only_newer_heartbeat_reactivates_stale_provider(store, offset, expected):
+    provider = store.providers["p"]
+    provider.status = ProviderStatus.STALE
+    last_heartbeat = provider.last_heartbeat_at
+    received_at = last_heartbeat + timedelta(seconds=offset)
+
+    updated = asyncio.run(heartbeat(store, "p", HeartbeatRequest(), received_at))
+
+    assert updated.status is expected
+    assert provider.last_heartbeat_at == max(last_heartbeat, received_at)
 
 
 @pytest.mark.parametrize("lease_status", list(TERMINAL_LEASE_STATUSES))

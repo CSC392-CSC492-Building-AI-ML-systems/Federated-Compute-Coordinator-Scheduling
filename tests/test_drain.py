@@ -219,6 +219,28 @@ def test_e2e_register_then_drain_twice(client):
     assert second.json() == expected  # the longer grace period did not move the deadline
 
 
+@pytest.mark.parametrize("grace_period_seconds", [True, 10**12], ids=["boolean", "out-of-range"])
+def test_e2e_invalid_grace_period_leaves_provider_and_offer_unchanged(client, grace_period_seconds):
+    store = client.app.state.store
+    store.providers["p1"] = provider(ProviderStatus.ACTIVE)
+    store.jobs["j"] = job("j", JobStatus.QUEUED, "l")
+    store.leases["l"] = lease("l", "j", LeaseStatus.OFFERED)
+
+    invalid = client.post(
+        "/providers/p1/drain", json={"grace_period_seconds": grace_period_seconds}
+    )
+
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert store.providers["p1"] == provider(ProviderStatus.ACTIVE)
+    assert store.leases["l"] == lease("l", "j", LeaseStatus.OFFERED)
+    assert store.jobs["j"] == job("j", JobStatus.QUEUED, "l")
+
+    valid = client.post("/providers/p1/drain", json={"grace_period_seconds": 60})
+    assert valid.status_code == 200
+    assert valid.json()["drain_deadline"] == "2026-10-13T12:01:00Z"
+
+
 # --- Monitor: finish draining and reclaim unfinished work --------------------
 
 

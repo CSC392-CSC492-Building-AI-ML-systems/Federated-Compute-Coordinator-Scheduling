@@ -226,10 +226,24 @@ def test_e2e_duplicate_returns_409_and_keeps_original(client):
     "body",
     [
         register_body(provider_id=""),
+        register_body(provider_id="team/node"),
+        register_body(provider_id="team\\node"),
+        register_body(provider_id="."),
+        register_body(provider_id=".."),
         register_body(unexpected="field"),
         {"provider_id": "provider-a", "accepted_tiers": ["tier1"]},
+        register_body(capabilities={**register_body()["capabilities"], "vram_mb": True}),
     ],
-    ids=["empty-id", "extra-field", "missing-capabilities"],
+    ids=[
+        "empty-id",
+        "slash-in-id",
+        "backslash-in-id",
+        "dot-id",
+        "dot-dot-id",
+        "extra-field",
+        "missing-capabilities",
+        "boolean-vram",
+    ],
 )
 def test_e2e_invalid_body_returns_422_and_stores_nothing(client, body):
     response = client.post("/providers", json=body)

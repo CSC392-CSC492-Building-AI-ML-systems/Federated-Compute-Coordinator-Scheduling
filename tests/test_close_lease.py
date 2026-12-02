@@ -161,6 +161,7 @@ def test_failed_attempt_requeues_job_while_attempts_remain(status, reason, outco
     assert stored_job.status is JobStatus.QUEUED
     assert stored_job.current_lease_id is None
     assert stored_job.last_failure_reason == reason
+    assert stored_job.queued_since == CLOSED_AT
     # Going back to the queue does not count as an attempt; the next accept does.
     assert stored_job.attempt_count == 1
 

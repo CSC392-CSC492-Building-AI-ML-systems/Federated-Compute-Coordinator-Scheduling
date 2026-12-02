@@ -182,10 +182,16 @@ def test_e2e_status_follows_registrations_and_submissions(client):
             "accepted_tiers": ["standard"],
         },
     )
-    client.post(
-        "/jobs",
-        json={"required_vram_mb": 8192, "required_runtime": "cuda12", "tier": "standard"},
-    )
+    job = {"required_vram_mb": 8192, "required_runtime": "cuda12", "tier": "standard"}
+    before = client.get("/status").json()
+    invalid = client.post("/jobs", json={**job, "required_vram_mb": True})
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert client.get("/status").json() == before
+
+    submitted = client.post("/jobs", json=job)
+    assert submitted.status_code == 201
+    assert submitted.json()["required_vram_mb"] == 8192
 
     body = client.get("/status").json()
 

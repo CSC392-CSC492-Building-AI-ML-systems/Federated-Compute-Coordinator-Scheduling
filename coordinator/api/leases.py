@@ -49,10 +49,14 @@ router = APIRouter()
     status_code=200,
     response_model=ProviderLeaseOffersResponse,
 )
-async def get_lease_offers(provider_id: str, store: Store = Depends(get_store)):
+async def get_lease_offers(
+    provider_id: str,
+    store: Store = Depends(get_store),
+    received_at: datetime = Depends(get_received_at),
+):
     """Endpoint to obtain all offered leases and their job requirements for a specific provider."""
     try:
-        return await get_provider_lease_offers(store, provider_id)
+        return await get_provider_lease_offers(store, provider_id, received_at)
     except ProviderNotFound as exc:
         raise ApiError(404, "PROVIDER_NOT_FOUND", str(exc)) from exc
 
@@ -76,6 +80,8 @@ async def reject_lease_endpoint(
         raise ApiError(403, "LEASE_PROVIDER_MISMATCH", str(e)) from e
     except InvalidLeaseState as e:
         raise ApiError(409, "INVALID_LEASE_STATE", str(e)) from e
+    except OfferExpired as e:
+        raise ApiError(409, "OFFER_EXPIRED", str(e)) from e
 
 
 @router.get("/leases/{lease_id}", status_code=200, response_model=Lease)
@@ -136,6 +142,8 @@ async def mark_lease_started_endpoint(
         raise ApiError(409, "INVALID_LEASE_STATE", str(exc)) from exc
     except LeaseExpired as exc:
         raise ApiError(409, "LEASE_EXPIRED", str(exc)) from exc
+    except DrainDeadlinePassed as exc:
+        raise ApiError(409, "DRAIN_DEADLINE_PASSED", str(exc)) from exc
     except ProviderNotActive as exc:
         raise ApiError(409, "PROVIDER_NOT_ACTIVE", str(exc)) from exc
     except LeaseNotCurrent as exc:
@@ -196,6 +204,8 @@ async def report_lease_endpoint(
         raise ApiError(409, "INVALID_LEASE_STATE", str(exc)) from exc
     except LeaseExpired as exc:
         raise ApiError(409, "LEASE_EXPIRED", str(exc)) from exc
+    except DrainDeadlinePassed as exc:
+        raise ApiError(409, "DRAIN_DEADLINE_PASSED", str(exc)) from exc
     except ProviderNotActive as exc:
         raise ApiError(409, "PROVIDER_NOT_ACTIVE", str(exc)) from exc
     except LeaseNotCurrent as exc:

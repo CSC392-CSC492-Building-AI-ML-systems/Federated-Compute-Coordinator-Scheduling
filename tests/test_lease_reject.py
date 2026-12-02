@@ -9,6 +9,8 @@ from coordinator.app import create_app
 from coordinator.models.job import Job, JobStatus
 from coordinator.models.lease import Lease, LeaseStatus, RejectReason, RejectRequest
 from coordinator.models.provider import Capabilities, Provider, ProviderStatus
+from coordinator.monitor import run_monitor_tick
+from coordinator.scheduler import run_matching
 from coordinator.services.lease_service import (
     InvalidLeaseState,
     LeaseNotFound,
@@ -193,6 +195,35 @@ def test_api_reject_lease_200_and_removes_from_offers(client: TestClient):
     offers_resp = client.get("/providers/prov-1/lease-offers")
     assert offers_resp.status_code == 200
     assert offers_resp.json()["offers"] == []
+
+
+def test_api_expired_offer_cannot_exclude_provider(client: TestClient):
+    store: Store = client.app.state.store
+    settings = client.app.state.settings
+    provider, job, lease = _seed_offered_lease(store)
+    store.leases[lease.lease_id].offer_deadline = FIXED_NOW
+
+    offers_path = f"/providers/{provider.provider_id}/lease-offers"
+    assert client.get(offers_path).json()["offers"] == []
+    response = client.post(
+        f"/leases/{lease.lease_id}/reject",
+        json={"provider_id": provider.provider_id, "reason": "LOCAL_BUSY"},
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "OFFER_EXPIRED"
+    assert store.leases[lease.lease_id].status is LeaseStatus.OFFERED
+    assert not job.rejected_provider_ids
+
+    client.portal.call(run_monitor_tick, store, FIXED_NOW, settings)
+    assert store.leases[lease.lease_id].status is LeaseStatus.EXPIRED
+    assert job.offer_timeout_counts == {provider.provider_id: 1}
+    assert job.attempt_count == 0
+
+    client.portal.call(run_matching, FIXED_NOW, store, settings)
+    offers = client.get(offers_path).json()["offers"]
+    assert len(offers) == 1
+    assert offers[0]["lease"]["lease_id"] != lease.lease_id
+    assert offers[0]["lease"]["job_id"] == job.job_id
 
 
 def test_api_reject_lease_404_when_missing(client: TestClient):

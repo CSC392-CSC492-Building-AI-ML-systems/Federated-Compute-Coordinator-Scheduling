@@ -38,6 +38,8 @@ max_attempts: 3
 # scheduler stops offering that Job to that Provider.
 offer_timeouts_before_exclude: 2
 
-# A Job still QUEUED this long after submission fails with QUEUE_TIMEOUT.
+# A Job that waits this long in its current queue interval fails with QUEUE_TIMEOUT.
+# Retrying after an accepted attempt starts a new interval.
+# An open Offer keeps its own deadline.
 # 30 s fits a 45 s scenario run; use 3600 for a long-running Coordinator.
 queue_timeout_seconds: 30
