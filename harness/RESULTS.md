@@ -5,12 +5,12 @@ Each scenario uses the fake providers from its own YAML file in `harness/scenari
 
 ## How to reproduce
 
-1. Start a fresh coordinator: `uvicorn coordinator.app:app --port 8000`
-2. Run a scenario: `python -m harness.runner harness/scenarios/<name>.yaml`
+1. Start a fresh coordinator: `.venv/bin/python -m uvicorn coordinator.app:app --port 8000`
+2. Run a scenario: `.venv/bin/python -m harness.runner harness/scenarios/<name>.yaml`
 3. The checks print at the end, and the full report (checks, final state,
    event log) is written to `harness/scenarios/<name>_report.json`.
 
-Use a fresh coordinator for each scenario, since its state is in memory.
+Use a fresh coordinator for each scenario (CTRL + C, then restart), in order to avoid leftover providers, jobs, etc.
 
 
 ## Note
