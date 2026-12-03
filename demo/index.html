@@ -130,7 +130,7 @@ h2 b{color:var(--ink)}
 #fleet{gap:44px}
 }
 .hint{grid-column:1/-1;font-size:12.5px;color:var(--mut);margin:0}
-.tok{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;z-index:5;pointer-events:none;transition-property:transform;transition-timing-function:cubic-bezier(.4,0,.2,1)}
+.tok{position:absolute;width:calc(12px*var(--z,1));height:calc(12px*var(--z,1));margin:calc(-6px*var(--z,1)) 0 0 calc(-6px*var(--z,1));border-radius:50%;z-index:5;pointer-events:none;transition-property:transform;transition-timing-function:cubic-bezier(.4,0,.2,1)}
 .tok-offer{background:var(--slate)}
 .tok-ok{background:var(--green)}
 .tok-warn{background:var(--amber)}
@@ -196,6 +196,18 @@ h2 b{color:var(--ink)}
 .note{font-size:13px;color:var(--mut);margin:18px 0 0}
 @media(max-width:820px){#stage{grid-template-columns:minmax(0,1fr)}#queue{min-height:0}.hubcol{display:grid;gap:18px;align-items:center;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}#chips{max-height:120px}}
 @media(max-width:480px){.hubcol{grid-template-columns:minmax(0,1fr)}.capbar{grid-template-columns:minmax(0,1fr)}.tip{width:220px}}
+/* Full-screen map: the stage covers the page and its three columns are scaled by --z (set in fitZoom). */
+#zoom{position:absolute;top:12px;right:12px;z-index:6;min-height:34px;padding:0 12px;font-size:13px}
+@media(max-width:820px){#stage{padding-top:58px}}
+html.zoomed{overflow:hidden}
+#stage.zoomed{position:fixed;inset:0;z-index:50;border-radius:0;overflow:auto}
+#stage.zoomed #zoom{position:fixed}
+@media(max-width:1079px){#stage.zoomed{grid-auto-rows:max-content;align-content:safe center}}
+@media(min-width:1080px){
+#stage.zoomed{padding:28px 48px 20px;grid-template-columns:calc(210px*var(--z,1)) minmax(0,1fr) minmax(0,1.1fr);grid-template-rows:minmax(0,1fr) auto;column-gap:calc(72px*var(--z,1))}
+#stage.zoomed>div{zoom:var(--z,1)}
+#stage.zoomed .node:last-child .tip{top:auto;bottom:calc(100% + 6px)}
+}
 @media(prefers-reduced-motion:reduce){.tok{display:none}.ticks span{transition:none}.node.flash{animation:none}}
 </style>
 </head>
@@ -233,6 +245,7 @@ h2 b{color:var(--ink)}
 <div class="view" id="v-cluster">
   <div class="leftcol">
   <section id="stage" aria-label="Cluster map">
+    <button id="zoom">&#x26F6; Full screen</button>
     <div id="queue"><h2>Job queue <b id="qn">0</b></h2><div id="chips"></div></div>
     <div class="hubcol">
       <div id="hub">
@@ -419,17 +432,50 @@ function fly([a, b, cls]) {
   const st = stage.getBoundingClientRect(), A = $(target(a)), B = $(target(b));
   if (!A || !B) return;
   const ra = A.getBoundingClientRect(), rb = B.getBoundingClientRect();
-  const x0 = ra.left + ra.width / 2 - st.left, y0 = ra.top + ra.height / 2 - st.top;
+  const x0 = ra.left + ra.width / 2 - st.left, y0 = ra.top + ra.height / 2 - st.top + stage.scrollTop;
   const d = document.createElement('i');
   const dur = Math.min(1.2, Math.max(0.3, tickDur() * 0.4));
   d.className = 'tok tok-' + cls;
   d.style.left = x0 + 'px'; d.style.top = y0 + 'px'; d.style.transitionDuration = dur + 's';
   stage.append(d);
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    d.style.transform = `translate(${rb.left + rb.width / 2 - st.left - x0}px,${rb.top + rb.height / 2 - st.top - y0}px)`;
+    d.style.transform = `translate(${rb.left + rb.width / 2 - st.left - x0}px,${rb.top + rb.height / 2 - st.top + stage.scrollTop - y0}px)`;
   }));
   setTimeout(() => d.remove(), dur * 1000 + 100);
 }
+
+// ----- full-screen map -----
+// The map covers the page; the browser also goes full screen where it allows that
+// (an embedded page may not), so the map still fills the window without it.
+let zoomed = false, zoomScale = 1, pageY = 0;
+function fitZoom() {
+  zoomScale = 1;
+  stage.style.setProperty('--z', 1);
+  if (!zoomed || innerWidth < 1080) return;
+  // 400: room for the queue to fill up without outgrowing the screen.
+  const tallest = Math.max(400, ...[...stage.querySelectorAll(':scope > div')].map(c => c.offsetHeight));
+  zoomScale = Math.max(.6, Math.min(2.5, innerWidth / 1200, (innerHeight - 110) / tallest));
+  stage.style.setProperty('--z', zoomScale.toFixed(3));
+}
+function setZoom(on) {
+  if (on === zoomed) return;
+  zoomed = on;
+  if (on) pageY = scrollY;
+  stage.querySelectorAll('.tok').forEach(d => d.remove());
+  stage.classList.toggle('zoomed', on);
+  document.documentElement.classList.toggle('zoomed', on);
+  document.querySelectorAll('header, nav, .capbar, .inject, aside').forEach(x => { x.inert = on; });
+  $('#zoom').textContent = on ? '✕ Exit full screen' : '⛶ Full screen';
+  fitZoom();
+  if (!on) scrollTo(0, pageY);
+  const el = document.documentElement;
+  if (on && el.requestFullscreen) el.requestFullscreen().then(() => { if (!zoomed) document.exitFullscreen(); }).catch(() => {});
+  if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+$('#zoom').onclick = () => setZoom(!zoomed);
+addEventListener('keydown', e => { if (e.key === 'Escape') setZoom(false); });
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setZoom(false); });
+addEventListener('resize', fitZoom);
 
 // ----- rendering -----
 const fleet = $('#fleet'), cards = {};
@@ -440,7 +486,7 @@ function buildNodes() {
     c.id = 'c-' + n.id; c.tabIndex = 0; c.className = 'node';
     c.innerHTML = '<div class="nh"><i class="dot"></i><b></b><span class="pill"></span></div><div class="slot"></div><div class="tip" role="tooltip"></div>';
     c.querySelector('b').textContent = n.label;
-    const flip = () => c.classList.toggle('flip', c.getBoundingClientRect().left + 270 > innerWidth);
+    const flip = () => c.classList.toggle('flip', c.getBoundingClientRect().left + 270 * zoomScale > innerWidth);
     c.addEventListener('pointerenter', flip); c.addEventListener('focus', flip);
     fleet.append(c); cards[n.id] = c;
     const b = document.createElement('button');
@@ -638,6 +684,7 @@ function markChapter() {
 
 function route() {
   view = location.hash === '#metrics' ? 'metrics' : 'cluster';
+  if (view !== 'cluster') setZoom(false);
   $('#v-cluster').hidden = view !== 'cluster';
   $('#v-metrics').hidden = view !== 'metrics';
   $('#n-cluster').toggleAttribute('aria-current', view === 'cluster');
