@@ -41,29 +41,26 @@ SHARED = yaml.safe_load(
 
 # provider_id, gpu_model, vram_mb, runtimes, accepted_tiers, harness duration_sec
 NODES = [
-    ("node-a100-1", "A100", 40960, ["cuda12", "cuda11", "pytorch2"], ["standard", "premium"], 4),
-    ("node-a100-2", "A100", 40960, ["cuda12", "cuda11"], ["standard", "premium"], 4),
-    ("node-l4", "L4", 24576, ["cuda12", "pytorch2"], ["standard"], 5),
-    ("node-3090", "RTX3090", 24576, ["cuda12"], ["standard"], 5),
-    ("node-t4", "T4", 16384, ["cuda12"], ["standard"], 7),
-    ("node-2080", "RTX2080", 8192, ["cuda11"], ["standard"], 6),
+    ("node-a100", "A100", 40960, ["cuda12", "cuda11", "pytorch2"], ["standard", "premium"], 4),
+    ("node-3090", "RTX3090", 24576, ["cuda12", "pytorch2"], ["standard"], 5),
+    ("node-t4", "T4", 16384, ["cuda12", "cuda11"], ["standard"], 5),
 ]
 # weight, tier, required_vram_mb, required_runtime, gpu_models
 JOB_KINDS = [
-    (50, "standard", 8192, "cuda12", []),
+    (60, "standard", 8192, "cuda12", []),
     (15, "standard", 8192, "cuda11", []),
     (15, "standard", 16384, "pytorch2", []),
-    (20, "premium", 32768, "cuda12", ["A100"]),
+    (10, "premium", 32768, "cuda12", ["A100"]),
 ]
-STEADY_RATE = 0.7  # chance of one new job per second
+STEADY_RATE = 0.35  # chance of one new job per second
 
 # The scripted tour: second -> actions. Captions live in the page.
 TOUR = {
-    7: [("burst", 12)],
+    7: [("burst", 6)],
     12: [("fault", "node-t4", "reject")],
-    15: [("fault", "node-3090", "gone")],
-    23: [("fault", "node-a100-2", "drain")],
-    27: [("rate", 0.35)],
+    15: [("rate", 0.15), ("fault", "node-t4", "restore"), ("fault", "node-3090", "gone")],
+    23: [("fault", "node-t4", "drain")],
+    26: [("fault", "node-3090", "restore")],
 }
 
 FAULTS = ("gone", "skew", "reject", "lie", "disk", "upload", "drain", "restore")
@@ -118,7 +115,7 @@ class Engine:
             p.events.clear()
         self.label_of = {p.provider_id: f"Node {i + 1}" for i, p in enumerate(self.providers)}
         self.prev = self._snapshot()
-        self._note(0, "info", "6 providers registered with the coordinator")
+        self._note(0, "info", f"{len(self.providers)} providers registered with the coordinator")
         self._sample()
 
     async def close(self):
@@ -398,7 +395,7 @@ class Engine:
                 "success": done / (done + failed) if done + failed else None,
             },
             "rel": dict(self.rel),
-            "hist": {"util": self.util_hist, "queue": self.queue_hist},
+            "hist": {"util": list(self.util_hist), "queue": list(self.queue_hist)},
             "config": {
                 "heartbeat_timeout": self.settings.heartbeat_timeout_seconds,
                 "offer_timeout": self.settings.offer_timeout_seconds,
