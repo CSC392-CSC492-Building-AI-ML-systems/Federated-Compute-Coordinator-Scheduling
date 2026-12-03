@@ -93,6 +93,10 @@ repository in one process, so you do not need to start the server on port
 `8000`. Install the dependencies as in the [quick start](#start-the-coordinator),
 then run this command from the repository root.
 
+> **AI disclosure:** The visualization (the code in `demo/`) was generated with
+> AI, using Claude Code. The states and events it shows come from running this
+> repository's Coordinator and Harness.
+
 **Windows PowerShell**
 
 ```powershell
