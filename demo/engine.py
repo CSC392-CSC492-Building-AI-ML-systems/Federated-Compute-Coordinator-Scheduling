@@ -26,8 +26,15 @@ from coordinator.monitor import run_monitor_tick
 from coordinator.scheduler import run_matching
 from coordinator.settings import load_settings
 from coordinator.store import Store
-from harness.behaviors import Behavior, CapabilityLie, ClockSkew, Disappear, DiskFull, RejectLease
-from harness.behaviors import UploadFail
+from harness.behaviors import (
+    Behavior,
+    CapabilityLie,
+    ClockSkew,
+    Disappear,
+    DiskFull,
+    RejectLease,
+    UploadFail,
+)
 from harness.client import CoordinatorClient
 from harness.provider import FakeProvider
 
@@ -163,7 +170,12 @@ class Engine:
             if r < 0:
                 break
         job = await self.client.submit_job(
-            {"tier": tier, "required_vram_mb": vram, "required_runtime": runtime, "gpu_models": gpus}
+            {
+                "tier": tier,
+                "required_vram_mb": vram,
+                "required_runtime": runtime,
+                "gpu_models": gpus,
+            }
         )
         self.labels[job["job_id"]] = f"j{len(self.labels) + 1}"
         self.submitted_at[job["job_id"]] = self.t
@@ -183,7 +195,9 @@ class Engine:
         name = self.label_of[pid]
         if fault == "restore":
             if self.fault.get(pid) in (None, "drain"):
-                raise FaultError(f"{name} has no fault to undo (a drain is final in the coordinator)")
+                raise FaultError(
+                    f"{name} has no fault to undo (a drain is final in the coordinator)"
+                )
             p.behavior = Behavior(p.params)
             p.is_heartbeating = True
             self.fault[pid] = None
@@ -214,7 +228,7 @@ class Engine:
             real = p.capabilities["vram_mb"] // 4
             self.real_vram[pid] = real
             p.behavior = CapabilityLie({"actual_vram_mb": real, "fail_after_sec": 1})
-            msg = f"advertises {p.capabilities['vram_mb'] // 1024} GB but really has {real // 1024} GB"
+            msg = f"advertises {p.capabilities['vram_mb'] // 1024} GB but has {real // 1024} GB"
         elif fault == "disk":
             p.behavior = DiskFull({"fail_times": 1, "fail_after_sec": 2})
             msg = "will run out of disk 2 s into its next job"
@@ -237,8 +251,8 @@ class Engine:
     def _snapshot(self):
         return {
             "leases": {
-                lid: (l.status, l.reason, l.outcome, l.provider_id, l.job_id)
-                for lid, l in self.store.leases.items()
+                lid: (x.status, x.reason, x.outcome, x.provider_id, x.job_id)
+                for lid, x in self.store.leases.items()
             },
             "jobs": {jid: (j.status, j.attempt_count) for jid, j in self.store.jobs.items()},
             "providers": {pid: p.status for pid, p in self.store.providers.items()},
@@ -257,7 +271,9 @@ class Engine:
             elif status.value == "ACTIVE":
                 self._note(phase, "ok", f"{name} heartbeat again, back to ACTIVE")
             elif status.value == "DRAINING":
-                self._note(phase, "warn", f"{name} DRAINING: no new offers, {DRAIN_GRACE_SECONDS} s grace")
+                self._note(
+                    phase, "warn", f"{name} DRAINING: no new offers, {DRAIN_GRACE_SECONDS} s grace"
+                )
             elif status.value == "DRAINED":
                 self._note(phase, "info", f"{name} DRAINED")
 
@@ -274,25 +290,45 @@ class Engine:
                 self._note(phase, "ok", f"{name} accepted {job}, attempt {attempt}")
             elif status == LeaseStatus.REJECTED:
                 self.rel["rejected"] += 1
-                self._note(phase, "warn", f"{name} rejected {job} ({reason}); excluded from {job}",
-                           (pid, "queue", "warn"))
+                self._note(
+                    phase,
+                    "warn",
+                    f"{name} rejected {job} ({reason}); excluded from {job}",
+                    (pid, "queue", "warn"),
+                )
             elif status == LeaseStatus.EXPIRED:
                 self.rel["expired"] += 1
-                self._note(phase, "warn" if reason == "OFFER_TIMEOUT" else "bad",
-                           f"lease for {job} on {name} EXPIRED ({reason})", (pid, "queue", "warn"))
+                self._note(
+                    phase,
+                    "warn" if reason == "OFFER_TIMEOUT" else "bad",
+                    f"lease for {job} on {name} EXPIRED ({reason})",
+                    (pid, "queue", "warn"),
+                )
             elif status == LeaseStatus.REVOKED:
                 self.rel["revoked"] += 1
-                self._note(phase, "bad", f"lease for {job} on {name} REVOKED ({reason})",
-                           (pid, "queue", "bad"))
-            elif status == LeaseStatus.RELEASED and outcome is not None and outcome.value == "SUCCESS":
+                self._note(
+                    phase,
+                    "bad",
+                    f"lease for {job} on {name} REVOKED ({reason})",
+                    (pid, "queue", "bad"),
+                )
+            elif (
+                status == LeaseStatus.RELEASED
+                and outcome is not None
+                and outcome.value == "SUCCESS"
+            ):
                 self.completions.append(self.t)
                 self._note(phase, "ok", f"{name} reported {job} SUCCESS", (pid, "bin", "ok"))
             elif status == LeaseStatus.RELEASED:
                 self.rel["crashed"] += 1
                 excluded = pid in self.store.jobs[jid].rejected_provider_ids
                 tail = f"; {name} excluded from {job}" if excluded else ""
-                self._note(phase, "bad", f"{name} reported {job} FAILURE ({reason}){tail}",
-                           (pid, "queue", "bad"))
+                self._note(
+                    phase,
+                    "bad",
+                    f"{name} reported {job} FAILURE ({reason}){tail}",
+                    (pid, "queue", "bad"),
+                )
 
         for jid, (status, attempts) in cur["jobs"].items():
             old = prev["jobs"].get(jid)
@@ -301,8 +337,11 @@ class Engine:
             job = self.labels.get(jid, "job")
             if status == JobStatus.QUEUED:
                 self.rel["retried"] += 1
-                self._note(phase, "warn",
-                           f"{job} requeued for attempt {attempts + 1} of {self.settings.max_attempts}")
+                self._note(
+                    phase,
+                    "warn",
+                    f"{job} requeued for attempt {attempts + 1} of {self.settings.max_attempts}",
+                )
             elif status == JobStatus.FAILED:
                 self.rel["failed"] += 1
                 why = self.store.jobs[jid].last_failure_reason
@@ -314,7 +353,11 @@ class Engine:
         if e["event"] == "went_silent":
             self._note(0.2, "bad", f"{name} went silent (harness stopped its heartbeats)")
         elif e["event"] == "request_failed":
-            self._note(0.2, "info", f"coordinator refused a call from {name}: {e['http_status']} {e['code']}")
+            self._note(
+                0.2,
+                "info",
+                f"coordinator refused a call from {name}: {e['http_status']} {e['code']}",
+            )
         elif e["event"] == "lease_lost":
             self._note(0.2, "info", f"{name} learned its lease is gone (renew refused)")
 
@@ -328,14 +371,22 @@ class Engine:
     # ----- metrics and the frame the page draws -----
 
     def _sample(self):
-        avail = [p for p in self.store.providers.values() if p.status.value in ("ACTIVE", "DRAINING")]
-        busy = {l.provider_id for l in self.store.leases.values() if l.status == LeaseStatus.ACTIVE}
-        self.util_hist.append(sum(p.provider_id in busy for p in avail) / len(avail) if avail else 0)
+        avail = [
+            p for p in self.store.providers.values() if p.status.value in ("ACTIVE", "DRAINING")
+        ]
+        busy = {x.provider_id for x in self.store.leases.values() if x.status == LeaseStatus.ACTIVE}
+        self.util_hist.append(
+            sum(p.provider_id in busy for p in avail) / len(avail) if avail else 0
+        )
         self.queue_hist.append(len(self._queued()))
         self.util_hist, self.queue_hist = self.util_hist[-45:], self.queue_hist[-45:]
 
     def _queued(self):
-        return [j for j in self.store.jobs.values() if j.status == JobStatus.QUEUED and j.current_lease_id is None]
+        return [
+            j
+            for j in self.store.jobs.values()
+            if j.status == JobStatus.QUEUED and j.current_lease_id is None
+        ]
 
     def _provider(self, pid):
         for p in self.providers:
@@ -352,45 +403,75 @@ class Engine:
         for p in self.providers:
             pid = p.provider_id
             rec = self.store.providers[pid]
-            live = next((l for l in leases if l.provider_id == pid and l.status in LIVE), None)
+            live = next((x for x in leases if x.provider_id == pid and x.status in LIVE), None)
             lease = None
             if live:
                 job = self.store.jobs[live.job_id]
-                lease = {"job": self.labels.get(live.job_id), "status": live.status.value,
-                         "attempt": job.attempt_count}
-                if live.status == LeaseStatus.ACTIVE and p.lease_id == live.lease_id and p.job_started_at:
+                lease = {
+                    "job": self.labels.get(live.job_id),
+                    "status": live.status.value,
+                    "attempt": job.attempt_count,
+                }
+                if (
+                    live.status == LeaseStatus.ACTIVE
+                    and p.lease_id == live.lease_id
+                    and p.job_started_at
+                ):
                     lease["start"] = self._secs(p.job_started_at)
                     lease["end"] = self._secs(p.job_finishes_at)
-            nodes.append({
-                "id": pid, "label": self.label_of[pid], "gpu": rec.capabilities.gpu_model,
-                "vram": rec.capabilities.vram_mb // 1024,
-                "real_vram": self.real_vram[pid] // 1024 if pid in self.real_vram else None,
-                "runtimes": rec.capabilities.runtimes, "tiers": rec.accepted_tiers,
-                "status": rec.status.value, "fault": self.fault.get(pid),
-                "last_hb": self._secs(rec.last_heartbeat_at), "heartbeating": p.is_heartbeating,
-                "job_sec": p.job_duration_sec, "lease": lease,
-            })
-        queue = [{"id": self.labels.get(j.job_id), "vram": j.required_vram_mb // 1024, "tier": j.tier,
-                  "retry": j.attempt_count > 0} for j in self._queued()]
+            nodes.append(
+                {
+                    "id": pid,
+                    "label": self.label_of[pid],
+                    "gpu": rec.capabilities.gpu_model,
+                    "vram": rec.capabilities.vram_mb // 1024,
+                    "real_vram": self.real_vram[pid] // 1024 if pid in self.real_vram else None,
+                    "runtimes": rec.capabilities.runtimes,
+                    "tiers": rec.accepted_tiers,
+                    "status": rec.status.value,
+                    "fault": self.fault.get(pid),
+                    "last_hb": self._secs(rec.last_heartbeat_at),
+                    "heartbeating": p.is_heartbeating,
+                    "job_sec": p.job_duration_sec,
+                    "lease": lease,
+                }
+            )
+        queue = [
+            {
+                "id": self.labels.get(j.job_id),
+                "vram": j.required_vram_mb // 1024,
+                "tier": j.tier,
+                "retry": j.attempt_count > 0,
+            }
+            for j in self._queued()
+        ]
         jobs = list(self.store.jobs.values())
         done = sum(j.status == JobStatus.COMPLETED for j in jobs)
         failed = sum(j.status == JobStatus.FAILED for j in jobs)
-        lat = sorted(self.first_offer_at[j] - self.submitted_at[j]
-                     for j in self.first_offer_at if self.first_offer_at[j] >= self.t - 20)
+        lat = sorted(
+            self.first_offer_at[j] - self.submitted_at[j]
+            for j in self.first_offer_at
+            if self.first_offer_at[j] >= self.t - 20
+        )
         pct = lambda q: lat[min(len(lat) - 1, int(q * len(lat)))] if lat else None  # noqa: E731
         f = {
             "source": "coordinator-demo",
-            "t": self.t, "tour": self.tour, "tour_len": TOUR_LEN,
-            "nodes": nodes, "queue": queue,
+            "t": self.t,
+            "tour": self.tour,
+            "tour_len": TOUR_LEN,
+            "nodes": nodes,
+            "queue": queue,
             "counts": {
                 "queued": len(queue),
-                "offered": sum(l.status == LeaseStatus.OFFERED for l in leases),
-                "running": sum(l.status == LeaseStatus.ACTIVE for l in leases),
-                "completed": done, "submitted": len(jobs),
+                "offered": sum(x.status == LeaseStatus.OFFERED for x in leases),
+                "running": sum(x.status == LeaseStatus.ACTIVE for x in leases),
+                "completed": done,
+                "submitted": len(jobs),
             },
             "metrics": {
                 "util": self.util_hist[-1] if self.util_hist else 0,
-                "p50": pct(0.5), "p95": pct(0.95),
+                "p50": pct(0.5),
+                "p95": pct(0.95),
                 "throughput": sum(c > self.t - 10 for c in self.completions) * 6,
                 "success": done / (done + failed) if done + failed else None,
             },

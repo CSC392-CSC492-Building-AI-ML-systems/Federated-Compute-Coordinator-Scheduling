@@ -22,7 +22,10 @@ async def record():
         await engine.tick()
         frames.append(engine.frame())
     await engine.close()
-    data = {"recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "frames": frames}
+    data = {
+        "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "frames": frames,
+    }
     out = Path(__file__).resolve().parent / "tour.js"
     out.write_text("window.TOUR_RECORDING = " + json.dumps(data, separators=(",", ":")) + ";\n")
     print(f"Wrote {len(frames)} frames to {out} ({out.stat().st_size // 1024} KB)")
