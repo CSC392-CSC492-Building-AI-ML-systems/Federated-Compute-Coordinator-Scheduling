@@ -1,12 +1,12 @@
 """Tests for GET /providers/{provider_id}/lease-offers across schema, service, and API."""
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
-from coordinator.api.tools.dependencies import get_store
+from coordinator.api.tools.dependencies import get_received_at, get_store
 from coordinator.app import app
 from coordinator.models.job import Job, JobStatus
 from coordinator.models.lease import (
@@ -87,7 +87,7 @@ def make_lease(**overrides):
         "job_id": "job-1",
         "provider_id": "provider-a",
         "status": LeaseStatus.OFFERED,
-        "offer_deadline": NOW,
+        "offer_deadline": NOW + timedelta(seconds=5),
         "created_at": NOW,
     }
     fields.update(overrides)
@@ -121,7 +121,7 @@ def test_lease_offer_response_models_serialize_cleanly():
 def test_get_provider_lease_offers_raises_for_unknown_provider():
     store = Store()
     with pytest.raises(ProviderNotFound) as exc_info:
-        asyncio.run(get_provider_lease_offers(store, "unknown-provider"))
+        asyncio.run(get_provider_lease_offers(store, "unknown-provider", NOW))
     assert exc_info.value.provider_id == "unknown-provider"
 
 
@@ -129,7 +129,7 @@ def test_get_provider_lease_offers_returns_empty_list_when_none_exist():
     store = Store()
     store.providers["provider-a"] = make_provider(provider_id="provider-a")
 
-    result = asyncio.run(get_provider_lease_offers(store, "provider-a"))
+    result = asyncio.run(get_provider_lease_offers(store, "provider-a", NOW))
     assert result.offers == []
 
 
@@ -155,7 +155,7 @@ def test_get_provider_lease_offers_filters_by_provider_and_offered_status():
         lease_id="lease-3", job_id="job-3", provider_id="provider-b", status=LeaseStatus.OFFERED
     )
 
-    result = asyncio.run(get_provider_lease_offers(store, "provider-a"))
+    result = asyncio.run(get_provider_lease_offers(store, "provider-a", NOW))
 
     assert len(result.offers) == 1
     offer = result.offers[0]
@@ -172,7 +172,7 @@ def test_get_provider_lease_offers_returns_isolated_deep_copies():
         lease_id="lease-1", job_id="job-1", provider_id="provider-a", status=LeaseStatus.OFFERED
     )
 
-    result = asyncio.run(get_provider_lease_offers(store, "provider-a"))
+    result = asyncio.run(get_provider_lease_offers(store, "provider-a", NOW))
 
     # Mutate the returned DTOs
     result.offers[0].lease.status = LeaseStatus.ACTIVE
@@ -188,6 +188,7 @@ def test_get_provider_lease_offers_returns_isolated_deep_copies():
 
 def make_test_client(store: Store) -> TestClient:
     app.dependency_overrides[get_store] = lambda: store
+    app.dependency_overrides[get_received_at] = lambda: NOW
     return TestClient(app)
 
 

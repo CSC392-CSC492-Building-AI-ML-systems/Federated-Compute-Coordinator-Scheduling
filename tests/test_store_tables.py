@@ -2,7 +2,7 @@
 
 import asyncio
 import random
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -197,6 +197,7 @@ def test_lists_match_looking_through_every_record(seed):
             # 1, a new job, and an offer for it to a random provider
             store.jobs[f"j{step}"] = make_job(f"j{step}")
             lease = make_lease(f"l{step}", rng.choice(providers), job_id=f"j{step}")
+            lease.offer_deadline = NOW + timedelta(seconds=step % 3 - 1)
             store.leases[lease.lease_id] = lease
         elif roll < 0.5 and store.leases:
             # 2, a lease moves on, offered -> running or finished, running -> finished
@@ -216,9 +217,11 @@ def test_lists_match_looking_through_every_record(seed):
             expected_offers = [
                 lease.lease_id
                 for lease in store.leases.values()
-                if lease.provider_id == provider_id and lease.status == LeaseStatus.OFFERED
+                if lease.provider_id == provider_id
+                and lease.status == LeaseStatus.OFFERED
+                and NOW < lease.offer_deadline
             ]
-            result = asyncio.run(get_provider_lease_offers(store, provider_id))
+            result = asyncio.run(get_provider_lease_offers(store, provider_id, NOW))
             assert [offer.lease.lease_id for offer in result.offers] == expected_offers
 
             expected_leases = [

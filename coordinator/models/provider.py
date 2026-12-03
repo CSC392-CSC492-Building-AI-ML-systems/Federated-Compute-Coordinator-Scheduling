@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ProviderStatus(str, Enum):
@@ -23,7 +23,7 @@ class Capabilities(BaseModel):
     """
 
     gpu_model: str = Field(min_length=1)
-    vram_mb: int = Field(gt=0)
+    vram_mb: int = Field(gt=0, strict=True)
     driver_version: str
     runtimes: list[str]
 
@@ -49,6 +49,13 @@ class ProviderRegisterRequest(BaseModel):
     # Contract: matching requires the Job's tier to be in this list.
     accepted_tiers: list[str]
 
+    @field_validator("provider_id")
+    @classmethod
+    def validate_provider_id(cls, provider_id: str) -> str:
+        if "/" in provider_id or "\\" in provider_id or provider_id in (".", ".."):
+            raise ValueError("provider_id must be a single URL path segment")
+        return provider_id
+
 
 class HeartbeatRequest(BaseModel):
     """Optional client time for logging; never used as the Coordinator's clock."""
@@ -61,7 +68,7 @@ class HeartbeatRequest(BaseModel):
 class DrainRequest(BaseModel):
     # Note: A machine drain itself, so no need for id :)
     model_config = ConfigDict(extra="forbid")
-    grace_period_seconds: int = Field(gt=0)
+    grace_period_seconds: int = Field(gt=0, strict=True)
 
 
 class DrainResponse(BaseModel):

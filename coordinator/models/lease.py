@@ -70,7 +70,7 @@ class RejectRequest(LeaseActionRequest):
 class RenewRequest(LeaseActionRequest):
     """Body of POST /leases/{lease_id}/renew."""
 
-    extend_seconds: int = Field(gt=0)  # gt=0 is a proposal.
+    extend_seconds: int = Field(gt=0, strict=True)  # gt=0 is a proposal.
 
 
 class ReportRequest(LeaseActionRequest):

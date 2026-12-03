@@ -9,7 +9,9 @@ from fastapi.testclient import TestClient
 from coordinator.app import create_app
 from coordinator.models.job import Job, JobStatus
 from coordinator.models.lease import Lease, LeaseStatus
+from coordinator.models.provider import Capabilities, Provider, ProviderStatus
 from coordinator.monitor import run_monitor_tick
+from coordinator.scheduler import run_matching
 from coordinator.services import job_service
 from coordinator.settings import load_settings
 from coordinator.store import Store
@@ -40,6 +42,19 @@ def job(status=JobStatus.QUEUED, current_lease_id=None, attempt_count=0):
         attempt_count=attempt_count,
         current_lease_id=current_lease_id,
         created_at=NOW,
+    )
+
+
+def provider(now):
+    return Provider(
+        provider_id="p1",
+        status=ProviderStatus.ACTIVE,
+        capabilities=Capabilities(
+            gpu_model="A100", vram_mb=40960, driver_version="550.54", runtimes=["cuda12"]
+        ),
+        accepted_tiers=["standard"],
+        registered_at=now,
+        last_heartbeat_at=now,
     )
 
 
@@ -117,12 +132,13 @@ def test_service_job_with_an_open_offer_waits_for_the_answer():
     assert store.leases["l1"] == open_offer()
 
 
-def test_service_job_back_from_a_failed_run_keeps_its_submission_time():
-    # It ran once, failed and came back to the queue. Time still counts from submission.
-    returned = job(attempt_count=1).model_copy(update={"last_failure_reason": "DISK_FULL"})
-    store = run_check(returned, DEADLINE)
-
-    assert store.jobs["j1"] == timed_out(returned)
+def test_service_job_back_from_a_failed_run_gets_a_new_queue_window():
+    returned = job(attempt_count=1).model_copy(
+        update={"last_failure_reason": "DISK_FULL", "queued_since": DEADLINE}
+    )
+    assert run_check(returned, DEADLINE).jobs["j1"] == returned
+    next_deadline = DEADLINE + timedelta(seconds=QUEUE_TIMEOUT)
+    assert run_check(returned, next_deadline).jobs["j1"] == timed_out(returned)
 
 
 def test_service_skipping_one_job_still_checks_the_next():
@@ -158,6 +174,23 @@ def test_service_check_waits_for_the_store_lock():
     store = asyncio.run(scenario())
 
     assert store.jobs["j1"] == timed_out(job())
+
+
+# --- Scheduler and monitor ---------------------------------------------------
+
+
+def test_job_at_queue_deadline_is_never_offered():
+    async def scenario():
+        store = Store()
+        store.jobs["j1"] = job()
+        store.providers["p1"] = provider(DEADLINE)
+        await run_matching(DEADLINE, store, SETTINGS)
+        await run_monitor_tick(store, DEADLINE, SETTINGS)
+        return store
+
+    store = asyncio.run(scenario())
+    assert store.jobs["j1"] == timed_out(job())
+    assert not store.leases
 
 
 # --- Monitor -----------------------------------------------------------------
@@ -206,3 +239,4 @@ def test_e2e_job_no_provider_can_run_fails_after_the_limit():
     assert after["status"] == "FAILED"
     assert after["last_failure_reason"] == "QUEUE_TIMEOUT"
     assert after["attempt_count"] == 0
+    assert "queued_since" not in after

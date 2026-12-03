@@ -19,7 +19,7 @@ class JobSubmitRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # ram >= 0
-    required_vram_mb: int = Field(gt=0)
+    required_vram_mb: int = Field(gt=0, strict=True)
     # Empty list means "any GPU model", per contract.
     gpu_models: list[str] = Field(default_factory=list)
     required_runtime: str = Field(min_length=1)
@@ -50,5 +50,7 @@ class Job(BaseModel):
     # Count unanswered offers separately for each Provider, without using an attempt.
     offer_timeout_counts: dict[str, int] = Field(default_factory=dict)
     created_at: datetime
+    # A retried Job starts a new wait. For the first wait, use created_at.
+    queued_since: Optional[datetime] = Field(default=None, exclude=True)
     # Kept on the Job so a FAILED Job explains itself without looking up old Leases.
     last_failure_reason: Optional[str] = None

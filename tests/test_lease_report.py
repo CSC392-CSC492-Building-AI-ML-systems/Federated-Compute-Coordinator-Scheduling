@@ -18,6 +18,7 @@ from coordinator.models.lease import (
     ReportResponse,
 )
 from coordinator.models.provider import Capabilities, Provider, ProviderStatus
+from coordinator.monitor import run_monitor_tick
 from coordinator.services import lease_service
 from coordinator.settings import load_settings
 from coordinator.store import Store
@@ -394,6 +395,52 @@ def seed_open_offer(client):
     store.providers["p1"] = provider()
     store.jobs["j1"] = job(JobStatus.QUEUED, attempt_count=0)
     store.leases["l1"] = lease(LeaseStatus.OFFERED, expires_at=None)
+
+
+def test_e2e_draining_provider_cannot_report_after_heartbeat_timeout(client):
+    store = client.app.state.store
+    settings = client.app.state.settings.model_copy(update={"max_attempts": 2})
+    draining = provider(ProviderStatus.DRAINING)
+    draining.registered_at = NOW - timedelta(seconds=settings.heartbeat_timeout_seconds + 1)
+    draining.last_heartbeat_at = draining.registered_at
+    draining.drain_deadline = NOW + timedelta(seconds=20)
+    store.providers["p1"] = draining
+    store.jobs["j1"] = job()
+    store.leases["l1"] = lease()
+
+    client.portal.call(run_monitor_tick, store, NOW, settings)
+    reported = client.post("/leases/l1/report", json={"provider_id": "p1", "outcome": "SUCCESS"})
+
+    assert reported.status_code == 409
+    assert reported.json()["error"]["code"] == "INVALID_LEASE_STATE"
+    assert draining.status is ProviderStatus.DRAINED
+    assert store.leases["l1"].status is LeaseStatus.REVOKED
+    assert store.leases["l1"].reason == "PROVIDER_STALE"
+    assert store.jobs["j1"].status is JobStatus.QUEUED
+    assert store.jobs["j1"].current_lease_id is None
+    assert store.jobs["j1"].attempt_count == 1
+
+
+@pytest.mark.parametrize(
+    "action, initial_state, payload",
+    [
+        ("started", JobStatus.STARTING, {}),
+        ("report", JobStatus.RUNNING, {"outcome": "SUCCESS"}),
+    ],
+)
+def test_e2e_execution_actions_respect_drain_deadline(client, action, initial_state, payload):
+    store = client.app.state.store
+    draining = provider(ProviderStatus.DRAINING)
+    draining.drain_deadline = NOW
+    store.providers["p1"] = draining
+    store.jobs["j1"] = job(initial_state)
+    store.leases["l1"] = lease()
+
+    response = client.post(f"/leases/l1/{action}", json={"provider_id": "p1", **payload})
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "DRAIN_DEADLINE_PASSED"
+    assert store.jobs["j1"].status is initial_state
+    assert store.leases["l1"].status is LeaseStatus.ACTIVE
 
 
 def test_e2e_accept_started_report_then_report_again(client):

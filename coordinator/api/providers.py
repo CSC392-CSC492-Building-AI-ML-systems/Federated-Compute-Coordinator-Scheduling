@@ -79,6 +79,8 @@ async def drain(
         raise ApiError(404, "NOT_FOUND", str(exc)) from exc
     except provider_service.ProviderDrained as exc:
         raise ApiError(409, "INVALID_STATE_TRANSITION", str(exc)) from exc
+    except provider_service.InvalidGracePeriod as exc:
+        raise ApiError(422, "VALIDATION_ERROR", str(exc)) from exc
     return DrainResponse(
         provider_id=provider.provider_id,
         status=provider.status,

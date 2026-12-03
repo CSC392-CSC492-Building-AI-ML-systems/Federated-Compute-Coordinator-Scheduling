@@ -1,49 +1,105 @@
-# Coordinator architecture skeleton
+# Federated Compute Coordinator Scheduling
 
-**This is a team design scaffold, not a working backend.** Business operations
-raise `NotImplementedError`; model classes are placeholders. Function names
-and signatures are examples to discuss, not a finalized API contract.
+The Coordinator schedules jobs on providers that match their GPU model, VRAM,
+runtime, and service tier. Providers register, send heartbeats, and use leases
+to accept and report work. When a provider drops out, the Coordinator can
+revoke its lease and retry the job on another eligible provider.
 
-| Location | Responsibility |
+The demo runs on a CPU with simulated providers.
+
+## Quick start
+
+Use Python 3.11, the version used in CI. Check with `python --version` on
+Windows or `python3 --version` on macOS and Linux. Run the commands from the
+root of the checkout, where `requirements.txt` is located.
+
+### Start the Coordinator
+
+In the first terminal, install dependencies and start the server on port
+`8000`, which the Harness uses.
+
+**Windows PowerShell**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn coordinator.app:app --host 127.0.0.1 --port 8000
+```
+
+**macOS or Linux**
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m uvicorn coordinator.app:app --host 127.0.0.1 --port 8000
+```
+
+Wait for Uvicorn to print `Application startup complete`. You can check that
+the server is ready on the [status endpoint](http://127.0.0.1:8000/status) or
+try the API in [Swagger UI](http://127.0.0.1:8000/docs).
+
+### Run the Normal scenario
+
+Keep the server running. Open a second terminal in the repository root and
+run Normal, the smoke test with two providers and four jobs.
+
+**Windows PowerShell**
+
+```powershell
+.\.venv\Scripts\python.exe -m harness.runner harness/scenarios/normal.yaml
+```
+
+**macOS or Linux**
+
+```bash
+.venv/bin/python -m harness.runner harness/scenarios/normal.yaml
+```
+
+### Verify the result
+
+The run takes about 45 seconds and prints the path to its report. Open
+`harness/scenarios/normal_report.json` and check the final state.
+
+| Report field | Expected result |
 | --- | --- |
-| `app.py` | Assemble FastAPI and routers |
-| `api/` | Handle HTTP input/output and call services |
-| `services/` | Implement complete business operations |
-| `policies/` | Decide matching, retry, and health rules |
-| `models/` | Define data fields and states |
-| `store.py` | Own shared data and locking |
-| `scheduler.py` | Match waiting jobs to providers |
-| `monitor.py` | Handle timeouts and background checks |
+| `final_state.jobs` | Four jobs, each with `status` set to `COMPLETED` and `attempt_count` equal to `1`. |
+| `final_state.leases` | Four leases, each with `status` set to `RELEASED` and `outcome` set to `SUCCESS`. |
+| `final_state.providers` | Two providers with `status` set to `ACTIVE` in the report snapshot. |
 
-Normal flow: **API → Service → Store**. Services and background workers use
-policies to make decisions. An update involving a Job, Lease, and Provider
-should share one atomic boundary; the team will implement that boundary.
+Check `summary` for any failed checks or errors. Use the job and lease records
+above to confirm completion, even when the command exits successfully. You
+can also look up a reported job ID with `GET /jobs/{job_id}` in Swagger UI.
 
-Start reading with `api/providers.py` and `services/provider_service.py`.
-Leave business rules, data fields, authentication, and lifecycle details for
-team implementation. No business endpoints or background loops are wired yet.
+## Try another scenario
 
-```powershell
-python -m pip install -r requirements.txt
-python -m pytest tests/ -v
-uvicorn coordinator.app:app --reload
-```
+The Coordinator keeps state in memory. Stop it with **Ctrl+C** and restart it
+before each scenario to clear the previous jobs, leases, and providers.
+Replace `normal.yaml` in the same command with one of these files.
 
-The server currently provides only FastAPI's documentation routes. CI runs
-skeleton import/layout checks and pre-commit style checks when a PR opens, reopens, or receives commits.
-A green check means the scaffold is intact, **not that backend features work**.
-Add behavior tests as the team implements each feature.
+- `default.yaml` runs the combined demo with simulated heartbeat loss and
+  capability mismatch. Check `default_report.json` to see which jobs
+  completed and which needed a retry.
+- `disappear.yaml` isolates heartbeat recovery. Expect `node-vanishes` to
+  become `STALE`, its lease to be `REVOKED` with reason `PROVIDER_STALE`,
+  and both jobs to complete. The retried job has `attempt_count` equal to `2`.
 
-Before committing, install the local Git hook once:
+See the [scenario files](harness/scenarios/) for other inputs.
 
-```powershell
-python -m pre_commit install
-```
+## Configuration and tests
 
-After that, `git commit` automatically runs basic file checks plus Ruff's
-style, import-order, and formatting checks. Use `python -m pre_commit run
---all-files` to run the same checks manually.
+- The server reads its scheduling interval, timeouts, and retry limits at
+  startup. [Coordinator configuration](config/coordinator.yaml).
+- Each scenario configures providers and job requirements. The shared
+  settings supply the default provider timing.
+  [Harness defaults](harness/scenarios/shared.yaml).
+- Run `.\.venv\Scripts\python.exe -m pytest tests/ -q` on Windows or
+  `.venv/bin/python -m pytest tests/ -q` on macOS and Linux. The test suite
+  starts its own application instances.
 
-`docs/`, `ANALYSIS.md`, and `harness/` are earlier design/reference material;
-they do not describe implemented functionality in this scaffold. The old
-implementation and its tests were archived outside the project before removal.
+The scheduler assigns work, and the monitor handles provider and lease
+deadlines. [API routes](coordinator/api/), [scheduler](coordinator/scheduler.py),
+and [monitor](coordinator/monitor.py).
+
+For local Git checks, run `python -m pre_commit install` once with the virtual
+environment interpreter. Run `python -m pre_commit run --all-files` to run
+the configured hooks manually.

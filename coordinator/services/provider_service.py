@@ -68,13 +68,17 @@ class ProviderDrained(Exception):
         self.provider_id = provider_id
 
 
+class InvalidGracePeriod(Exception):
+    """The grace period would put the drain deadline outside the datetime range."""
+
+
 async def heartbeat(
     store: Store, provider_id: str, request: HeartbeatRequest, received_at: datetime
 ) -> Provider:
     """
     Record a heartbeat and return a copy of the updated Provider.
-    ProviderDrained for DRAINED without changing the stored record. Otherwise set
-    last_heartbeat_at to received_at; STALE -> ACTIVE, ACTIVE/DRAINING unchanged.
+    ProviderDrained for DRAINED without changing the stored record. A newer heartbeat
+    records received_at; STALE -> ACTIVE, ACTIVE/DRAINING unchanged.
     Revoked Leases stay terminal. request.provider_time is for logging only.
     Return a deep copy, as register_provider does.
     """
@@ -85,6 +89,9 @@ async def heartbeat(
 
         if provider.status == ProviderStatus.DRAINED:
             raise ProviderDrained(provider_id)
+
+        if received_at <= provider.last_heartbeat_at:
+            return provider.model_copy(deep=True)
 
         if provider.status == ProviderStatus.STALE:
             provider.status = ProviderStatus.ACTIVE
@@ -194,8 +201,13 @@ async def drain(
         if provider.status == ProviderStatus.DRAINING:
             return provider.model_copy(deep=True)
 
+        try:
+            drain_deadline = received_at + timedelta(seconds=request.grace_period_seconds)
+        except OverflowError as exc:
+            raise InvalidGracePeriod("grace_period_seconds is too large") from exc
+
         provider.status = ProviderStatus.DRAINING
-        provider.drain_deadline = received_at + timedelta(seconds=request.grace_period_seconds)
+        provider.drain_deadline = drain_deadline
 
         # A draining Provider takes no new work, so its unanswered offers go back
         # to the queue. No attempt is used: the Job never started.
