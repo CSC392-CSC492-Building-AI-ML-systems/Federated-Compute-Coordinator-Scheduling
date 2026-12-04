@@ -85,6 +85,65 @@ Replace `normal.yaml` in the same command with one of these files.
 
 See the [scenario files](harness/scenarios/) for other inputs.
 
+## See it in the browser
+
+The visual demo shows jobs moving between the queue, the Coordinator, and three
+simulated providers. It runs the Coordinator and Harness code from this
+repository in one process, so you do not need to start the server on port
+`8000`. Install the dependencies as in the [quick start](#start-the-coordinator),
+then run this command from the repository root.
+
+> **AI disclosure:** The visualization (the code in `demo/`) was generated with
+> AI, using Claude Code. The states and events it shows come from running this
+> repository's Coordinator and Harness.
+
+**Windows PowerShell**
+
+```powershell
+.\.venv\Scripts\python.exe -m demo.server
+```
+
+**macOS or Linux**
+
+```bash
+.venv/bin/python -m demo.server
+```
+
+Open <http://localhost:8050>. The label under the title should start with `Live`.
+
+- **Play tour** runs a scripted scenario that takes about one minute at 1×
+  speed: a burst of jobs, rejected offers, a provider crash and retry, a drain,
+  and a recovery. Use **Pause** and the speed buttons to control it, or click a
+  section on the timeline to jump to it.
+- **Inject a fault** applies a failure, such as a disconnect, a full disk, or a
+  drain, to the provider you pick. The event log shows how the Coordinator
+  responds.
+- **Metrics** shows GPU utilization, queue depth, scheduling latency,
+  throughput, and reliability counts.
+
+Press **Ctrl+C** in the terminal to stop the demo.
+
+### Play the recorded tour without a server
+
+Open `demo/index.html` directly in a browser and press **Play tour**. The page
+plays `demo/tour.js`, a recording of the same tour. Fault injection needs the
+live server.
+
+To create the recording, or refresh it after changing the Coordinator, Harness,
+or demo code, run this command from the repository root and reload the page.
+
+**Windows PowerShell**
+
+```powershell
+.\.venv\Scripts\python.exe -m demo.record
+```
+
+**macOS or Linux**
+
+```bash
+.venv/bin/python -m demo.record
+```
+
 ## Configuration and tests
 
 - The server reads its scheduling interval, timeouts, and retry limits at
